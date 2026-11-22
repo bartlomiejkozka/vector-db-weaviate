@@ -225,8 +225,9 @@ docker compose run --rm --no-deps benchmark python scripts/show_config.py --all
 
 ## 6. Goals
 
-All goals run through one CLI: `db <goal> <params...>`. The dataset comes from
-`--dataset` or `WVB_DATASET` (default: `cohere-small-100k`).
+All goals are invoked through a single unified CLI: `db <goal> <params...>`. The dataset is specified via `--dataset` or the `WVB_DATASET` environment variable (default: `cohere-small-100k`).
+
+### Summary of Goals
 
 | # | Goal | Parameters | Description | Example |
 |---|---|---|---|---|
@@ -238,16 +239,148 @@ All goals run through one CLI: `db <goal> <params...>`. The dataset comes from
 | **7** | Distance | `<id_a> <id_b>` | Cosine distance between two stored vectors. | `db 7 0 99999` |
 | **8** | Benchmark query | `<n_queries> <k>` | First $n$ test queries, computing Recall@k against `ground_truth.csv`. | `db 8 1000 10` |
 
-Examples:
-```bash
-docker compose run --rm benchmark db 1 0 10
-docker compose run --rm benchmark db 2 0 0.142
-docker compose run --rm benchmark db 4 100 20
-docker compose run --rm benchmark db 5 0
-docker compose run --rm benchmark db 6 0 10
-docker compose run --rm benchmark db 7 0 99999
-docker compose run --rm benchmark db 8 1000 10
-```
+### Detailed Implementation, Database Queries, and Logic
+
+#### 6.1 Goal 1: K-Nearest Neighbors (KNN) — `db 1 <id> <k>`
+* **Purpose:** Find the $k$ nearest neighbors of a stored vector with index `<id>`, excluding the query vector itself ($k \in \{10, 100\}$).
+* **Logic behind the goal:**
+  1. The vector for `<id>` is retrieved from Weaviate by fetching object `UUID(int=id)` with `include_vector=True` (or fallback to `train.csv`).
+  2. Because the query vector itself is stored in the database, a query with `limit=k` could return the query vector at distance $\approx 0$ as the first result. To ensure exactly $k$ distinct neighbors, the query is executed with `limit=k+1`.
+  3. When parsing results, the entry with `row_id == stored_id` is filtered out.
+  4. Queries set `return_properties=[]`, meaning Weaviate transfers only the UUID and distance metadata over gRPC. The integer row ID is decoded directly from the 128-bit UUID (`uuid.int`), eliminating property retrieval overhead.
+* **Weaviate Database Query (Python v4 API):**
+  ```python
+  res = coll.query.near_vector(
+      near_vector=query_vector,
+      target_vector="vector",
+      limit=k + 1,
+      return_properties=[],
+      return_metadata=MetadataQuery(distance=True),
+  )
+  ```
+* **Output Format:** Lines of `<id> <distance>`, sorted ascending by distance.
+  ```bash
+  docker compose run --rm benchmark db 1 0 10
+  ```
+
+#### 6.2 Goal 2: Radius Search — `db 2 <id> <radius>`
+* **Purpose:** Retrieve all stored vectors within cosine distance `<radius>` of vector `<id>`, nearest first (up to 100 results, excluding self).
+* **Logic behind the goal:**
+  1. The stored query vector is retrieved by ID.
+  2. Weaviate natively supports distance filtering in vector search using the `distance` parameter of `near_vector`.
+  3. The query is executed with `distance=radius` and `limit=101`. Any result matching `stored_id` is discarded, and at most 100 results are emitted.
+* **Weaviate Database Query:**
+  ```python
+  res = coll.query.near_vector(
+      near_vector=query_vector,
+      target_vector="vector",
+      distance=radius,
+      limit=101,
+      return_properties=[],
+      return_metadata=MetadataQuery(distance=True),
+  )
+  ```
+* **Output Format:** Lines of `<id> <distance>`, sorted ascending by distance.
+  ```bash
+  docker compose run --rm benchmark db 2 0 0.142
+  ```
+
+#### 6.3 Goal 4: Spherical K-Means — `db 4 <clusters> <iterations>`
+* **Purpose:** Partition the dataset into $K=100$ clusters over 20 iterations using spherical K-means with deterministic centroid initialization.
+* **Logic behind the goal:**
+  1. **Unit Normalization:** Cosine distance corresponds to dot product on vectors normalized to unit Euclidean length: $x' = x / \|x\|_2$. All dataset vectors are $L_2$-normalized.
+  2. **Initialization:** Centroids $C_0, \dots, C_{K-1}$ are initialized deterministically using the first $K$ vectors ($i \in \{0, \dots, K-1\}$).
+  3. **Expectation-Maximization:** In each iteration:
+     * *Assignment:* Vectors are assigned to the centroid maximizing dot product: $\arg\max_k (X' \cdot C^T)$ in chunked batches of 20,000 to conserve RAM.
+     * *Update:* Each centroid is recalculated as the sum of assigned points and re-normalized to unit length: $C_k = \sum_{x \in S_k} x / \|\sum_{x \in S_k} x\|_2$.
+  4. **Persistence:** Cluster labels are saved locally to `results/clusters/<dataset>.npy` and metadata (runtime, memory peak) to `<dataset>.json`. Furthermore, `cluster_id` is batch-updated in Weaviate for hybrid filtering queries.
+* **Output Format:** Lines of `<cluster_id> <size>` (sorted by cluster ID 0..99).
+  ```bash
+  docker compose run --rm benchmark db 4 100 20
+  ```
+
+#### 6.4 Goal 5: Cluster Lookup — `db 5 <id>`
+* **Purpose:** Return the assigned `cluster_id` (0..99) for a given vector `<id>`.
+* **Logic behind the goal:**
+  1. First attempts reading from the precomputed local cluster assignment file `results/clusters/<dataset>.npy` for instantaneous $O(1)$ response.
+  2. If not found locally, queries Weaviate by object UUID requesting only the `cluster_id` property.
+* **Weaviate Database Query:**
+  ```python
+  obj = coll.query.fetch_object_by_id(
+      ds.row_uuid(stored_id),
+      return_properties=["cluster_id"],
+  )
+  cluster_id = obj.properties["cluster_id"]
+  ```
+* **Output Format:** Single integer `<cluster_id>`.
+  ```bash
+  docker compose run --rm benchmark db 5 0
+  ```
+
+#### 6.5 Goal 6: Cluster-Filtered KNN — `db 6 <id> <k>`
+* **Purpose:** Find the $k$ nearest neighbors of vector `<id>` ($k=10$) constrained strictly within its own cluster, excluding itself.
+* **Logic behind the goal:**
+  1. Identifies the cluster ID $c$ of vector `<id>` (via Goal 5).
+  2. Demonstrates Weaviate's hybrid execution capabilities: combining vector similarity search (`near_vector`) with inverted index metadata filtering (`Filter.by_property("cluster_id").equal(c)`).
+  3. Weaviate leverages its inverted index on the `cluster_id` property to filter candidate vectors during or after graph traversal.
+  4. If Weaviate is offline, a vectorized exact fallback computes cosine distances across cluster members stored in `.npy`.
+* **Weaviate Database Query:**
+  ```python
+  res = coll.query.near_vector(
+      near_vector=query_vector,
+      target_vector="vector",
+      filters=Filter.by_property("cluster_id").equal(cluster_id),
+      limit=k + 1,
+      return_properties=[],
+      return_metadata=MetadataQuery(distance=True),
+  )
+  ```
+* **Output Format:** Lines of `<id> <distance>`, sorted ascending by distance.
+  ```bash
+  docker compose run --rm benchmark db 6 0 10
+  ```
+
+#### 6.6 Goal 7: Pairwise Cosine Distance — `db 7 <id_a> <id_b>`
+* **Purpose:** Compute the exact cosine distance between two stored vectors `<id_a>` and `<id_b>`.
+* **Logic behind the goal:**
+  1. Fetches both vectors from Weaviate using `fetch_object_by_id` with `include_vector=True` (or reads them from `train.csv`).
+  2. Computes the cosine distance formula:
+     $$\text{dist}(a, b) = 1 - \frac{a \cdot b}{\|a\|_2 \|b\|_2}$$
+  3. Verifies numerical stability and clips results to $[0.0, 2.0]$.
+* **Weaviate Database Query:**
+  ```python
+  obj_a = coll.query.fetch_object_by_id(ds.row_uuid(id_a), include_vector=True)
+  obj_b = coll.query.fetch_object_by_id(ds.row_uuid(id_b), include_vector=True)
+  vec_a = obj_a.vector["vector"]
+  vec_b = obj_b.vector["vector"]
+  ```
+* **Output Format:** Single float rounded to 6 decimal places.
+  ```bash
+  docker compose run --rm benchmark db 7 0 99999
+  ```
+
+#### 6.7 Goal 8: Benchmark Query & Recall Evaluation — `db 8 <n_queries> <k>`
+* **Purpose:** Execute the first $n$ test queries ($n=1000, k \in \{10, 100\}$) against the collection and evaluate accuracy (Recall@k) against `ground_truth.csv`.
+* **Logic behind the goal:**
+  1. Loads test vectors $Q_0, \dots, Q_{n-1}$ from `test.csv` and ground truth nearest neighbor IDs from `ground_truth.csv`.
+  2. For each query vector, issues a `near_vector` search with `limit=k` and `return_properties=[]`.
+  3. Extracts returned IDs from UUIDs and calculates the set overlap with the true $k$ nearest neighbors:
+     $$\text{Recall@}k = \frac{|\text{Retrieved}_k \cap \text{GroundTruth}_k|}{k}$$
+  4. Averages recall across all $n$ queries to produce the overall retrieval quality metric.
+* **Weaviate Database Query:**
+  ```python
+  res = coll.query.near_vector(
+      near_vector=test_vecs[i],
+      target_vector="vector",
+      limit=k,
+      return_properties=[],
+  )
+  retrieved_ids = {ds.uuid_row(o.uuid) for o in res.objects}
+  ```
+* **Output Format:** Single float representing average Recall@k.
+  ```bash
+  docker compose run --rm benchmark db 8 1000 10
+  ```
 
 ## 7. Team roles
 

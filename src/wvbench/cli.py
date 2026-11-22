@@ -1,24 +1,63 @@
 """db <goal> <params...>
 
 Goals:
-  1  KNN   db 1 <query_id> <k>   k nearest neighbours of test vector <query_id>
+  1  KNN              db 1 <id> <k>                 k nearest neighbors of stored vector <id>
+  2  Radius           db 2 <id> <radius>            all vectors within cosine distance <radius>
+  4  K-means          db 4 <clusters> <iterations>  spherical K-means, stores cluster_id per vector
+  5  Cluster          db 5 <id>                     cluster id of stored vector <id>
+  6  Cluster KNN      db 6 <id> <k>                 k nearest neighbors inside the vector's cluster
+  7  Distance         db 7 <id_a> <id_b>            cosine distance between two stored vectors
+  8  Benchmark Query  db 8 <n_queries> <k>          Recall@k of first n queries against ground truth
 
-Output: one result per line as `id distance`, nearest first. Errors go to
-stderr with a non-zero exit code. The dataset comes from --dataset or $WVB_DATASET.
+The dataset comes from --dataset or $WVB_DATASET.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
 from wvbench import settings
 from wvbench.cliargs import main as run_main
-from wvbench.goals import knn
+from wvbench.goals import (
+    benchmark_query,
+    cluster,
+    cluster_knn,
+    distance,
+    kmeans,
+    knn,
+    radius,
+)
 
 GOALS = {
     1: ("KNN", knn.USAGE, knn.run),
+    2: ("Radius", radius.USAGE, radius.run),
+    4: ("K-means", kmeans.USAGE, kmeans.run),
+    5: ("Cluster", cluster.USAGE, cluster.run),
+    6: ("Cluster KNN", cluster_knn.USAGE, cluster_knn.run),
+    7: ("Distance", distance.USAGE, distance.run),
+    8: ("Benchmark Query", benchmark_query.USAGE, benchmark_query.run),
 }
+
+
+def format_and_print(result: Any) -> None:
+    if result is None:
+        return
+    if isinstance(result, (int, str)):
+        print(result)
+    elif isinstance(result, float):
+        print(f"{result:.6f}")
+    elif isinstance(result, list):
+        for item in result:
+            if isinstance(item, tuple) and len(item) == 2:
+                a, b = item
+                if isinstance(b, float):
+                    print(f"{a} {b:.6f}")
+                else:
+                    print(f"{a} {b}")
+            else:
+                print(item)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -39,8 +78,8 @@ def main(argv: list[str] | None = None) -> None:
     _, _, fn = GOALS[args.goal]
 
     def go() -> None:
-        for rid, dist in fn(args.params, args.dataset):
-            print(f"{rid} {dist:.6f}")
+        res = fn(args.params, args.dataset)
+        format_and_print(res)
 
     run_main(go)
 

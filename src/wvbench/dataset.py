@@ -162,12 +162,18 @@ def info(name: str, require_file: bool = True) -> DatasetInfo:
         except Exception:
             pass
 
-    if dim is None:
-        # Infer dim from first line of train.csv
+    if dim is None or rows is None:
         with open(train_file, "r", encoding="utf-8") as f:
-            _ = f.readline()  # header
-            _, first_vec = parse_csv_line(f.readline())
-            dim = len(first_vec)
+            header = f.readline()
+            first_line = f.readline()
+            if first_line and dim is None:
+                _, first_vec = parse_csv_line(first_line)
+                dim = len(first_vec)
+            if rows is None:
+                count = 1 if first_line else 0
+                for _ in f:
+                    count += 1
+                rows = count
 
     return DatasetInfo(
         name=name,

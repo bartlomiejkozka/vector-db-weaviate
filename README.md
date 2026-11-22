@@ -225,23 +225,28 @@ docker compose run --rm --no-deps benchmark python scripts/show_config.py --all
 
 ## 6. Goals
 
-`db <goal> <params...>` prints one result per line as `id distance`, nearest
-first; a failure returns a non-zero exit code. The dataset comes from
-`--dataset` or `WVB_DATASET`.
+All goals run through one CLI: `db <goal> <params...>`. The dataset comes from
+`--dataset` or `WVB_DATASET` (default: `cohere-small-100k`).
 
-| # | Goal | Parameters | Example |
-|---|---|---|---|
-| 1 | KNN | `<query_id> <k>`: index of a test vector, number of neighbours | `db 1 0 10` |
-| 2 | K-means | parameters agreed in class | TBD |
+| # | Goal | Parameters | Description | Example |
+|---|---|---|---|---|
+| **1** | KNN | `<id> <k>` | $k$ nearest neighbors of stored vector `<id>`, excluding the vector itself ($k \in \{10, 100\}$). | `db 1 0 10` |
+| **2** | Radius search | `<id> <radius>` | All vectors within cosine distance `<radius>` of stored vector `<id>`, nearest first (at most 100 results). | `db 2 0 0.142` |
+| **4** | Spherical K-means | `<clusters> <iterations>` | Spherical K-means ($K=100$, 20 iterations) initialized with vectors 0..99, normalized to unit length. Prints `cluster_id size` and stores `cluster_id` per vector. | `db 4 100 20` |
+| **5** | Cluster lookup | `<id>` | Prints the `cluster_id` (0..99) of stored vector `<id>`. | `db 5 0` |
+| **6** | Filtered KNN | `<id> <k>` | $k$ nearest neighbors inside the vector's cluster ($k=10$), excluding vector itself. | `db 6 0 10` |
+| **7** | Distance | `<id_a> <id_b>` | Cosine distance between two stored vectors. | `db 7 0 99999` |
+| **8** | Benchmark query | `<n_queries> <k>` | First $n$ test queries, computing Recall@k against `ground_truth.csv`. | `db 8 1000 10` |
 
-**Goal 1 — KNN.**
-- Reads `test[query_id]` from the dataset file.
-- Runs a `nearVector` query on the named vector with `limit = k`, returning no properties, only the distance.
-- Decodes the id from the object UUID.
-- With HNSW the search width is `ef` (dynamic by default).
-
+Examples:
 ```bash
 docker compose run --rm benchmark db 1 0 10
+docker compose run --rm benchmark db 2 0 0.142
+docker compose run --rm benchmark db 4 100 20
+docker compose run --rm benchmark db 5 0
+docker compose run --rm benchmark db 6 0 10
+docker compose run --rm benchmark db 7 0 99999
+docker compose run --rm benchmark db 8 1000 10
 ```
 
 ## 7. Team roles

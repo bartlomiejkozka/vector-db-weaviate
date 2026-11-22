@@ -1,7 +1,9 @@
-"""VIBE HDF5 dataset access: metadata, chunked train reading, queries and ground truth."""
+"""Dataset access for CSV benchmark datasets: metadata, chunked train reading, test queries and ground truth."""
 
 from __future__ import annotations
 
+import csv
+import json
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -13,7 +15,6 @@ from wvbench import settings
 from wvbench.settings import ConfigError
 
 # File distance attribute -> Weaviate distance metric.
-# "normalized"/"any": the baseline says to use cosine.
 METRICS = {
     "cosine": "cosine",
     "angular": "cosine",
@@ -31,7 +32,8 @@ def registry() -> dict[str, Any]:
 
 
 def dataset_path(name: str) -> Path:
-    return settings.DATA_DIR / f"{name}.hdf5"
+    """Path to the dataset directory under data/."""
+    return settings.DATA_DIR / name
 
 
 def table_name(name: str) -> str:
@@ -61,11 +63,12 @@ class DatasetInfo:
     source: str           # "file" or "registry" (file not downloaded yet)
     rows: int
     dim: int
-    distance: str         # as written in the file
+    distance: str         # as written in the registry / manifest
     metric: str           # Weaviate metric
     point_type: str
     n_queries: int | None
     gt_k: int | None
+    median_radius: float | None = None
 
     @property
     def table(self) -> str:
@@ -85,82 +88,214 @@ def _metric(distance: str) -> str:
     try:
         return METRICS[distance.lower()]
     except KeyError as e:
-        raise ConfigError(f"unsupported distance {distance!r} in dataset file") from e
+        raise ConfigError(f"unsupported distance {distance!r}") from e
 
 
-def _attr(f, key: str, default: Any = None) -> Any:
-    v = f.attrs.get(key, default)
-    return v.decode() if isinstance(v, bytes) else v
+def parse_vector_string(s: str) -> np.ndarray:
+    """Parse '[x1,x2,...]' into a float32 numpy array."""
+    s = s.strip()
+    if s.startswith('"') and s.endswith('"'):
+        s = s[1:-1].strip()
+    if s.startswith('[') and s.endswith(']'):
+        s = s[1:-1]
+    return np.fromstring(s, sep=",", dtype=np.float32)
+
+
+def parse_csv_line(line: str) -> tuple[int, np.ndarray]:
+    """Parse 'id,vector' line from train.csv or test.csv."""
+    comma_idx = line.find(",")
+    if comma_idx == -1:
+        raise ValueError(f"malformed CSV line (no comma found): {line[:50]}")
+    row_id = int(line[:comma_idx])
+    vec = parse_vector_string(line[comma_idx + 1:])
+    return row_id, vec
+
+
+def _resolve_file_path(path: str | Path, filename: str) -> Path:
+    p = Path(path)
+    if p.is_dir():
+        return p / filename
+    if p.name == filename:
+        return p
+    return p.parent / filename
 
 
 def info(name: str, require_file: bool = True) -> DatasetInfo:
-    """Read dataset metadata from the file, or from the registry if allowed and not downloaded."""
+    """Read dataset metadata from files, or from the registry if allowed and not downloaded."""
     reg = registry().get("datasets", {}).get(name)
     path = dataset_path(name)
-    if not path.exists():
+    train_file = path / "train.csv" if path.is_dir() else path
+    if not (path.exists() and train_file.exists()):
         if require_file or reg is None:
             hint = "" if reg else f" (and {name!r} is not in config/datasets.toml)"
-            raise ConfigError(f"dataset file not found: {path}{hint}. Run the download step first.")
-        return DatasetInfo(name, str(path), "registry", reg["rows"], reg["dim"], reg["distance"],
-                           _metric(reg["distance"]), "float", None, None)
-
-    import h5py
-
-    with h5py.File(path, "r") as f:
-        for key in ("train", "test", "neighbors"):
-            if key not in f:
-                raise ConfigError(f"{path}: missing dataset {key!r}")
-        rows, dim = f["train"].shape
-        distance = str(_attr(f, "distance", reg["distance"] if reg else "cosine"))
-        point_type = str(_attr(f, "point_type", "float"))
-        result = DatasetInfo(name, str(path), "file", int(rows), int(dim), distance, _metric(distance),
-                             point_type, int(f["test"].shape[0]), int(f["neighbors"].shape[1]))
-    if reg and (reg["rows"], reg["dim"]) != (result.rows, result.dim):
-        raise ConfigError(
-            f"{name}: file has {result.rows}x{result.dim}, registry says {reg['rows']}x{reg['dim']}"
+            raise ConfigError(f"dataset not found: {path}{hint}. Run the download step first.")
+        return DatasetInfo(
+            name=name,
+            path=str(path),
+            source="registry",
+            rows=reg["rows"],
+            dim=reg["dim"],
+            distance=reg.get("distance", "cosine"),
+            metric=_metric(reg.get("distance", "cosine")),
+            point_type="float32",
+            n_queries=reg.get("queries"),
+            gt_k=reg.get("gt_k"),
+            median_radius=reg.get("median_radius"),
         )
-    return result
+
+    # File exists: verify with manifest or first line if available
+    manifest_file = path / "manifest.json"
+    rows = reg["rows"] if reg else None
+    dim = reg["dim"] if reg else None
+    n_queries = reg.get("queries") if reg else None
+    gt_k = reg.get("gt_k") if reg else None
+    distance = reg.get("distance", "cosine") if reg else "cosine"
+    median_radius = reg.get("median_radius") if reg else None
+
+    if manifest_file.exists():
+        try:
+            m = json.loads(manifest_file.read_text(encoding="utf-8"))
+            rows = m.get("train_rows", rows)
+            dim = m.get("dimension", dim)
+            n_queries = m.get("queries", n_queries)
+            gt_k = m.get("neighbors_per_query", gt_k)
+        except Exception:
+            pass
+
+    if dim is None:
+        # Infer dim from first line of train.csv
+        with open(train_file, "r", encoding="utf-8") as f:
+            _ = f.readline()  # header
+            _, first_vec = parse_csv_line(f.readline())
+            dim = len(first_vec)
+
+    return DatasetInfo(
+        name=name,
+        path=str(path),
+        source="file",
+        rows=int(rows),
+        dim=int(dim),
+        distance=distance,
+        metric=_metric(distance),
+        point_type="float32",
+        n_queries=int(n_queries) if n_queries is not None else None,
+        gt_k=int(gt_k) if gt_k is not None else None,
+        median_radius=float(median_radius) if median_radius is not None else None,
+    )
 
 
 def to_float32(chunk: np.ndarray) -> np.ndarray:
-    """The only conversion the baseline allows: uint8 -> float32."""
     if chunk.dtype == np.float32:
         return chunk
-    if chunk.dtype == np.uint8:
-        return chunk.astype(np.float32)
-    raise ConfigError(f"unexpected vector dtype {chunk.dtype}; only float32 and uint8 are allowed")
+    return chunk.astype(np.float32)
 
 
 def iter_train(path: str | Path, chunk_rows: int) -> Iterator[tuple[int, np.ndarray]]:
-    """Yield (first_row, float32 array) chunks so the whole file never has to fit in memory."""
-    import h5py
-
-    with h5py.File(path, "r") as f:
-        train = f["train"]
-        for start in range(0, train.shape[0], chunk_rows):
-            yield start, to_float32(train[start:start + chunk_rows])
+    """Yield (first_row, float32 array) chunks from train.csv."""
+    train_file = _resolve_file_path(path, "train.csv")
+    with open(train_file, "r", encoding="utf-8") as f:
+        header = f.readline()  # skip header
+        if not header.startswith("id"):
+            # in case no header
+            f.seek(0)
+        chunk_vecs: list[np.ndarray] = []
+        chunk_start = 0
+        current_row = 0
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            row_id, vec = parse_csv_line(line)
+            if not chunk_vecs:
+                chunk_start = row_id
+            chunk_vecs.append(vec)
+            current_row += 1
+            if len(chunk_vecs) >= chunk_rows:
+                yield chunk_start, np.array(chunk_vecs, dtype=np.float32)
+                chunk_vecs = []
+        if chunk_vecs:
+            yield chunk_start, np.array(chunk_vecs, dtype=np.float32)
 
 
 def read_rows(path: str | Path, key: str, rows: list[int]) -> np.ndarray:
-    import h5py
+    """Read specific row indices from train.csv or test.csv."""
+    filename = f"{key}.csv"
+    csv_file = _resolve_file_path(path, filename)
+    target_set = set(rows)
+    max_target = max(rows) if rows else -1
+    found: dict[int, np.ndarray] = {}
 
-    order = np.argsort(rows)
-    with h5py.File(path, "r") as f:
-        data = f[key][np.asarray(rows)[order]]  # h5py needs increasing indices
-    out = np.empty_like(data)
-    out[order] = data
-    return to_float32(out) if key in ("train", "test") else out
+    with open(csv_file, "r", encoding="utf-8") as f:
+        header = f.readline()
+        if not header.startswith("id"):
+            f.seek(0)
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            comma_idx = line.find(",")
+            row_id = int(line[:comma_idx])
+            if row_id in target_set:
+                vec = parse_vector_string(line[comma_idx + 1:])
+                found[row_id] = vec
+                if len(found) == len(target_set):
+                    break
+            if row_id > max_target:
+                break
+
+    missing = set(rows) - set(found)
+    if missing:
+        raise ConfigError(f"{csv_file}: missing rows: {sorted(missing)[:5]}")
+
+    return np.array([found[r] for r in rows], dtype=np.float32)
 
 
-def queries(path: str | Path) -> np.ndarray:
-    import h5py
+def queries(path: str | Path, n: int | None = None) -> np.ndarray:
+    """Read test vectors from test.csv. If n is given, read the first n queries."""
+    test_file = _resolve_file_path(path, "test.csv")
+    vecs: list[np.ndarray] = []
+    with open(test_file, "r", encoding="utf-8") as f:
+        header = f.readline()
+        if not header.startswith("id"):
+            f.seek(0)
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            _, vec = parse_csv_line(line)
+            vecs.append(vec)
+            if n is not None and len(vecs) >= n:
+                break
+    return np.array(vecs, dtype=np.float32)
 
-    with h5py.File(path, "r") as f:
-        return to_float32(f["test"][:])
 
+def ground_truth(path: str | Path, n_queries: int | None = None, max_k: int = 100) -> np.ndarray:
+    """Read ground_truth.csv: returns (n_queries, max_k) int64 matrix of true neighbor IDs."""
+    gt_file = _resolve_file_path(path, "ground_truth.csv")
+    neighbors_map: dict[int, list[tuple[int, int]]] = {}  # qid -> [(rank, nid)]
 
-def ground_truth(path: str | Path) -> np.ndarray:
-    import h5py
+    with open(gt_file, "r", encoding="utf-8") as f:
+        r = csv.reader(f)
+        header = next(r, None)
+        # Expected columns: query_id, rank, neighbor_id, distance
+        for row in r:
+            if not row:
+                continue
+            qid = int(row[0])
+            if n_queries is not None and qid >= n_queries:
+                continue
+            rank = int(row[1])
+            if rank >= max_k:
+                continue
+            nid = int(row[2])
+            neighbors_map.setdefault(qid, []).append((rank, nid))
 
-    with h5py.File(path, "r") as f:
-        return f["neighbors"][:]
+    actual_n = n_queries if n_queries is not None else (max(neighbors_map.keys()) + 1 if neighbors_map else 0)
+    matrix = np.full((actual_n, max_k), fill_value=-1, dtype=np.int64)
+    for qid, items in neighbors_map.items():
+        if qid < actual_n:
+            for rank, nid in items:
+                if rank < max_k:
+                    matrix[qid, rank] = nid
+
+    return matrix

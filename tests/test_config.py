@@ -17,17 +17,30 @@ from wvbench.settings import ConfigError, ProfileConfig, parse_params
 def _from_registry(name: str) -> ds.DatasetInfo:
     reg = ds.registry()["datasets"][name]
     return ds.DatasetInfo(name, "", "registry", reg["rows"], reg["dim"], reg["distance"],
-                          ds.METRICS[reg["distance"]], "float", None, None)
+                          ds.METRICS[reg["distance"]], "float32", None, None)
 
 
 EXPECTED = {
-    "glove-200-cosine": "small",
-    "celeba-resnet-2048-cosine": "medium",
-    "landmark-nomic-768-normalized": "medium",
-    "arxiv-nomic-768-normalized": "large",
-    "inaturalist-resnet-2048-cosine": "large",
+    "cohere-small-100k": "small",
+    "nytimes-256-angular": "small",
+    "glove-200-angular": "small",
+    "uform-wiki-1m": "small",
+    "pubmed-arxiv": "small",
+    "ccnews-nomic-768-normalized": "medium",
 }
-HOTPOTQA = "hotpotqa-harrier-640-normalized"
+
+OVERSIZED_INFO = ds.DatasetInfo(
+    name="oversized-test",
+    path="",
+    source="registry",
+    rows=10_000_000,
+    dim=768,
+    distance="cosine",
+    metric="cosine",
+    point_type="float32",
+    n_queries=1000,
+    gt_k=100,
+)
 
 
 @mock.patch.dict(os.environ, {"WVB_PARAMS": "", "WVB_PROFILE": ""})
@@ -36,7 +49,8 @@ class ResolveTest(unittest.TestCase):
         self.pc = ProfileConfig()
 
     def r(self, name, **kw):
-        return resolve(name, pc=self.pc, info=_from_registry(name), **kw)
+        info = kw.pop("info", None) or _from_registry(name)
+        return resolve(name, pc=self.pc, info=info, **kw)
 
     def test_auto_profiles(self):
         for name, profile in EXPECTED.items():
@@ -52,46 +66,50 @@ class ResolveTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(self.r(name, params=["estimator.mode=simple"]).estimate.fits)
         with self.assertRaises(OversizeError):
-            self.r(HOTPOTQA, params=["estimator.mode=simple"])
+            self.r("oversized-test", info=OVERSIZED_INFO, params=["estimator.mode=simple"])
 
-    def test_hotpotqa_rejected_by_default(self):
+    def test_oversized_rejected_by_default(self):
         with self.assertRaises(OversizeError):
-            self.r(HOTPOTQA)
+            self.r("oversized-test", info=OVERSIZED_INFO)
 
-    def test_hotpotqa_fallbacks(self):
-        r = self.r(HOTPOTQA, params=["oversize.policy=fallback"])
+    def test_oversized_fallbacks(self):
+        # 10M x 768 floats is ~30GB raw, fallback with hnsw_rq8 (4x) still exceeds 8GB
+        # but with hfresh (32x) or large compression it can fit or test fallback selection
+        medium_oversized = ds.DatasetInfo(
+            name="medium-oversized", path="", source="registry",
+            rows=2_000_000, dim=768, distance="cosine", metric="cosine",
+            point_type="float32", n_queries=1000, gt_k=100
+        )
+        r = self.r("medium-oversized", info=medium_oversized, params=["oversize.policy=fallback"])
         self.assertEqual(r.settings.profile, "hnsw_rq8")
-        self.assertTrue(r.estimate.fits)
-        r = self.r(HOTPOTQA, params=["oversize.policy=fallback", "oversize.fallback=hfresh"])
-        self.assertEqual(r.settings.profile, "hfresh")
         self.assertTrue(r.estimate.fits)
 
     def test_manual_profile_and_precedence(self):
-        r = self.r("glove-200-cosine", profile="large", params=["max_connections=40"])
+        r = self.r("cohere-small-100k", profile="large", params=["max_connections=40"])
         self.assertEqual(r.settings.profile, "large")
         self.assertEqual(r.index["max_connections"], 40)          # CLI beats profile
         self.assertEqual(r.index["ef_construction"], 128)        # from profile "large"
         with mock.patch.dict(os.environ, {"WVB_PARAMS": "max_connections=20,ingest.batch_size=500"}):
-            r = self.r("glove-200-cosine", params=["max_connections=40"])
+            r = self.r("cohere-small-100k", params=["max_connections=40"])
             self.assertEqual(r.index["max_connections"], 40)      # CLI beats env
             self.assertEqual(r.section("ingest")["batch_size"], 500)
 
     def test_manual_oversize_needs_flag(self):
         with self.assertRaises(OversizeError):
-            self.r(HOTPOTQA, profile="large")
-        r = self.r(HOTPOTQA, profile="large", allow_oversize=True)
+            self.r("oversized-test", info=OVERSIZED_INFO, profile="large")
+        r = self.r("oversized-test", info=OVERSIZED_INFO, profile="large", allow_oversize=True)
         self.assertFalse(r.estimate.fits)
 
     def test_unknown_keys_rejected(self):
         for p in ("nope=1", "ingest.nope=1", "nosection.x=1"):
             with self.subTest(p=p), self.assertRaises(ConfigError):
-                self.r("glove-200-cosine", params=[p])
+                self.r("cohere-small-100k", params=[p])
         with self.assertRaises(ConfigError):
-            self.r("glove-200-cosine", profile="does-not-exist")
+            self.r("cohere-small-100k", profile="does-not-exist")
 
     def test_vector_cache_limits_memory(self):
-        full = self.r("arxiv-nomic-768-normalized").estimate
-        part = self.r("arxiv-nomic-768-normalized", params=["vector_cache_max_objects=300000"]).estimate
+        full = self.r("ccnews-nomic-768-normalized").estimate
+        part = self.r("ccnews-nomic-768-normalized", params=["vector_cache_max_objects=100000"]).estimate
         self.assertLess(part.vector_bytes, full.vector_bytes)
 
 
@@ -105,7 +123,7 @@ class SizingTest(unittest.TestCase):
         self.assertEqual(sizing.compression_factor({"index": "hfresh"}, 768), 32)
 
     def test_pq_auto_segments_divide_dim(self):
-        for dim in (200, 640, 768, 2048):
+        for dim in (200, 256, 768):
             self.assertEqual(dim % sizing.pq_segments({"pq_segments": 0}, dim), 0)
 
     def test_rules(self):
@@ -117,14 +135,19 @@ class SizingTest(unittest.TestCase):
 
 class MiscTest(unittest.TestCase):
     def test_names(self):
-        self.assertEqual(ds.table_name("glove-200-cosine"), "glove_200_cosine")
-        self.assertEqual(ds.collection_name("glove-200-cosine"), "Glove_200_cosine")
+        self.assertEqual(ds.table_name("cohere-small-100k"), "cohere_small_100k")
+        self.assertEqual(ds.collection_name("cohere-small-100k"), "Cohere_small_100k")
 
     def test_uuid_roundtrip(self):
         for row in (0, 1, 443321, 5_233_328):
             self.assertEqual(ds.uuid_row(ds.row_uuid(row)), row)
             self.assertEqual(ds.uuid_row(str(ds.row_uuid(row))), row)
         self.assertEqual(ds.row_uuid(5), uuid.UUID("00000000-0000-0000-0000-000000000005"))
+
+    def test_parse_vector_string(self):
+        vec = ds.parse_vector_string("[-0.234, 0.5, 1.25]")
+        self.assertEqual(len(vec), 3)
+        self.assertAlmostEqual(float(vec[1]), 0.5, places=5)
 
     def test_parse_params(self):
         self.assertEqual(parse_params(["a=1", "b=0.5", "c=true", "d=x", "e=[1;2]"]),

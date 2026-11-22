@@ -15,17 +15,18 @@ from __future__ import annotations
 
 from typing import Any
 
-import weaviate
-from weaviate.classes.config import Configure, DataType, Property, VectorDistances
-
 from wvbench import sizing
 from wvbench.resolve import Resolved
 
-DISTANCES = {
-    "cosine": VectorDistances.COSINE,
-    "l2-squared": VectorDistances.L2_SQUARED,
-    "dot": VectorDistances.DOT,
-}
+try:
+    from weaviate.classes.config import Configure, DataType, Property, VectorDistances
+    DISTANCES = {
+        "cosine": VectorDistances.COSINE,
+        "l2-squared": VectorDistances.L2_SQUARED,
+        "dot": VectorDistances.DOT,
+    }
+except ImportError:
+    Configure = DataType = Property = VectorDistances = DISTANCES = None
 
 
 def _opt(value: Any) -> Any:
@@ -44,18 +45,27 @@ def schema_definition(r: Resolved) -> dict[str, Any]:
     if sch["store_row_id"]:
         cols.append({"column": "id", "weaviate": "property row_id", "type": "INT (int64)",
                      "filterable": bool(sch["row_id_filterable"])})
+    if sch.get("store_cluster_id", True):
+        cols.append({"column": "cluster_id", "weaviate": "property cluster_id", "type": "INT (int64)",
+                     "filterable": True})
     cols.append({"column": "vector", "weaviate": f"named vector {sch['vector_name']!r}",
                  "type": f"float32[{r.info.dim}]"})
     return {"collection": r.info.collection, "baseline_table": r.info.table, "columns": cols,
             "shards": 1, "replication_factor": 1}
 
 
-def properties(r: Resolved) -> list[Property]:
-    if not r.section("schema")["store_row_id"]:
-        return []
-    return [Property(name="row_id", data_type=DataType.INT,
-                     index_filterable=bool(r.section("schema")["row_id_filterable"]),
-                     index_searchable=False, index_range_filters=False)]
+def properties(r: Resolved) -> list:
+    sch = r.section("schema")
+    props = []
+    if sch["store_row_id"]:
+        props.append(Property(name="row_id", data_type=DataType.INT,
+                              index_filterable=bool(sch["row_id_filterable"]),
+                              index_searchable=False, index_range_filters=False))
+    if sch.get("store_cluster_id", True):
+        props.append(Property(name="cluster_id", data_type=DataType.INT,
+                              index_filterable=True,
+                              index_searchable=False, index_range_filters=True))
+    return props
 
 
 def create_collection(client: weaviate.WeaviateClient, r: Resolved) -> None:

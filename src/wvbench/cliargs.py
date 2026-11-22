@@ -15,7 +15,7 @@ from wvbench.settings import ConfigError
 def parser(description: str, dataset_required: bool = True) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=description)
     p.add_argument("dataset", nargs=None if dataset_required else "?", default=settings.default_dataset(),
-                   help="dataset name, e.g. glove-200-cosine (default: $WVB_DATASET)")
+                   help="dataset name, e.g. cohere-small-100k (default: $WVB_DATASET)")
     p.add_argument("--profile", help="use this profile instead of the automatic choice")
     p.add_argument("--param", action="append", default=[], metavar="KEY=VALUE",
                    help="override a setting, e.g. max_connections=32 or ingest.mode=server_side (repeatable)")

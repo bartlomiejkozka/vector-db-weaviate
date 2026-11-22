@@ -17,7 +17,10 @@ import os
 import sys
 import time
 
-import weaviate
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import weaviate
 
 from wvbench.settings import ConfigError
 

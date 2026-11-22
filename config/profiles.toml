@@ -158,6 +158,7 @@ store_row_id = true             # true: keep the baseline "id" column as INT pro
                                 # false: rely only on the object UUID (UUID(int=row))
 row_id_filterable = false       # inverted index on row_id; glove: +448 MB on disk. Not needed:
                                 # objects are fetched by UUID, queries return no properties
+store_cluster_id = true         # property cluster_id for K-means
 vector_name = "vector"          # name of the (single, self-provided) named vector
 
 # ---------------------------------------------------------------------------

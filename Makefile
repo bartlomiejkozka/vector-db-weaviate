@@ -22,7 +22,7 @@ up: ## Start Weaviate (4 cores, 8 GB, swap off)
 down: ## Stop all containers (keeps the database volume)
 	$(COMPOSE) down
 
-download: ## Download a dataset: make download DS=glove-200-cosine
+download: ## Download a dataset: make download DS=cohere-small-100k
 	$(RUN) download $(DS)
 
 setup: up ## Schema -> load -> index -> check -> build.csv: make setup DS=... [ARGS=...]

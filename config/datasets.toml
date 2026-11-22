@@ -1,59 +1,89 @@
-# Registry of the VIBE datasets listed in the Common Baseline.
+# Registry of the ANN benchmark datasets (CSV) from Hugging Face:
+# https://huggingface.co/datasets/zuzaj/ADB
 #
-# The registry is used for downloading (url, size, checksum) and for showing the
-# resolved configuration before a file is downloaded. Once the file exists, the
-# real row count, dimension, distance and point_type are always read from the
-# HDF5 attributes and compared with the values below.
+# Each dataset is a folder with three files:
+#   train.csv         id (int64), vector (string "[a,b,c,...]")
+#   test.csv          id (int64), vector (string "[a,b,c,...]")
+#   ground_truth.csv  query_id (int64), rank (int64), neighbor_id (int64), distance (double)
 #
-# sha256 = the LFS object id published by Hugging Face (x-linked-etag), which is
-# the sha256 of the file. Sizes are in bytes.
+# Distance: Cosine distance for all datasets (1 - cosine similarity).
+# All vectors are float32.
 
-base_url = "https://huggingface.co/datasets/vector-index-bench/vibe/resolve/main"
+base_url = "https://huggingface.co/datasets/zuzaj/ADB/resolve/main"
 
-[datasets."glove-200-cosine"]
-rows = 1192514
+[datasets."cohere-small-100k"]
+rows = 100000
+dim = 768
+distance = "cosine"
+bytes = 963246483
+sha256 = "7c38e72031aee96e96c01b6602edbfb7f07a81f89bd62abb4b002c834d5c953b"
+test_bytes = 9630961
+gt_bytes = 25559683
+queries = 1000
+gt_k = 1000
+median_radius = 0.142
+baseline = "accept"
+
+[datasets."nytimes-256-angular"]
+rows = 290000
+dim = 256
+distance = "cosine"
+bytes = 998481014
+sha256 = "fd6648379c447cc9a11f6ab560fd99a66f7fec2643278ed9a19b73bc6be11755"
+test_bytes = 34410257
+gt_bytes = 272761894
+queries = 10000
+gt_k = 1000
+median_radius = 0.604
+baseline = "accept"
+
+[datasets."glove-200-angular"]
+rows = 1183514
 dim = 200
 distance = "cosine"
-bytes = 956427392
-sha256 = "5c0c316db8dd6c2503ea842ba8dc698d1513aa89a6655cc0d4be35d47645f5e0"
+bytes = 2960283265
+sha256 = "400bbc5be16d1b1779d2452f16637c87b2ff611c3fe103611925b77c8e858696"
+test_bytes = 24990632
+gt_bytes = 26739123
+queries = 10000
+gt_k = 100
+median_radius = 0.563
 baseline = "accept"
 
-[datasets."landmark-nomic-768-normalized"]
-rows = 760757
+[datasets."pubmed-arxiv"]
+rows = 400335
 dim = 768
-distance = "normalized"        # "any" in the baseline table -> cosine
-bytes = 2341733696
-sha256 = "9e870c21f3a33cea1adb9055ce0e7af0988557b5e4e21485a661f40365be286a"
+distance = "cosine"
+bytes = 4189299635
+sha256 = "adadcda7d3a170a1673a0ce15cb7a5d91dbb46026f51bdbd8b0a7da8d39d445a"
+test_bytes = 10461116
+gt_bytes = 26384330
+queries = 1000
+gt_k = 1000
+median_radius = 0.269
 baseline = "accept"
 
-[datasets."arxiv-nomic-768-normalized"]
-rows = 1344643
+[datasets."ccnews-nomic-768-normalized"]
+rows = 495328
 dim = 768
-distance = "normalized"
-bytes = 4135431488
-sha256 = "8be0993b978b0d0ef023d21d878251a5ed09e058adb25994553c08388d37d414"
-baseline = "accept"            # "tight for HNSW"
-
-[datasets."hotpotqa-harrier-640-normalized"]
-rows = 5233329
-dim = 640
-distance = "normalized"
-bytes = 13688159632
-sha256 = "08f1c68cc8bb1f24a29cb64d9ffc20ccc6a91c06d286538e4e659d4afb648114"
-baseline = "reject"            # raw 13.4 GB, does not fit the 8 GB container
-
-[datasets."celeba-resnet-2048-cosine"]
-rows = 201599
-dim = 2048
 distance = "cosine"
-bytes = 1661307200
-sha256 = "168f89ccf8aaa22cc9ce6f81c241fd016eb67a0bc5b5b381b955ffa746a906f4"
-baseline = "accept"            # deprecated in VIBE, file still available
+bytes = 5188746097
+sha256 = "5c23c7b91100127ce48321b3b07f1c03bcdd77310c5a9e48b384663fe39aa831"
+test_bytes = 10472536
+gt_bytes = 2553714
+queries = 1000
+gt_k = 100
+median_radius = 0.198
+baseline = "accept"
 
-[datasets."inaturalist-resnet-2048-cosine"]
-rows = 499000
-dim = 2048
+[datasets."uform-wiki-1m"]
+rows = 1000000
+dim = 256
 distance = "cosine"
-bytes = 4097616192
-sha256 = "1b0b15a015cce322fd9e0a05e153dfca274490881257c7483276a29d6d83a369"
-baseline = "accept"            # "tight for HNSW"
+bytes = 3503112024
+sha256 = "66e300d74bb89e545ff4bba8ea7f77194d8a049e87b9a65d8f2dcc4c3b0f398b"
+test_bytes = 350212039
+gt_bytes = 27692962
+queries = 100000
+gt_k = 10
+baseline = "accept"

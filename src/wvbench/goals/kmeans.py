@@ -102,31 +102,10 @@ def run(params: list[str], dataset_name: str) -> list[tuple[int, int]]:
     }
     meta_path.write_text(json.dumps(meta, indent=2))
 
-    # 7. Attempt to update Weaviate objects with cluster_id property
-    try:
-        from wvbench import client as wclient
-        client = wclient.connect(wait_s=5)
-        try:
-            if client.collections.exists(info.collection):
-                coll = client.collections.use(info.collection)
-                print(f"Syncing cluster IDs to Weaviate collection {info.collection}...", file=sys.stderr, flush=True)
-                with coll.batch.fixed_size(batch_size=1000, concurrent_requests=2) as batch:
-                    for row_id in range(N):
-                        batch.add_object(
-                            properties={"cluster_id": int(labels[row_id])},
-                            uuid=ds.row_uuid(row_id),
-                        )
-                print("Weaviate cluster ID sync completed.", file=sys.stderr, flush=True)
-        finally:
-            client.close()
-    except Exception as e:
-        print(f"Note: Weaviate cluster ID sync skipped or failed ({e}); local clusters saved to {npy_path}",
-              file=sys.stderr)
-
-    # 8. Update kmeans_s in build.csv if present
+    # 7. Update kmeans_s in build.csv if present
     _update_build_csv_kmeans(dataset_name, kmeans_time)
 
-    print(f"Spherical K-means done: {kmeans_time:.2f}s, peak RAM {peak_mem_mb:.1f} MB", file=sys.stderr)
+    print(f"Spherical K-means done: {kmeans_time:.2f}s, peak RAM {peak_mem_mb:.1f} MB (saved to {npy_path})", file=sys.stderr)
     return cluster_results
 
 

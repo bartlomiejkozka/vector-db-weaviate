@@ -261,7 +261,7 @@ docker compose run --rm benchmark db 8 1000 10
 `results/build.csv` and `results/search.csv` use the baseline columns:
 
 - `build.csv`: group, system, version, dataset, ingest_s, build_s, index_mb, db_mb, peak_mem_mb, cpu, cores, ram_gb, date, kmeans_s
-- `search.csv`: group, system, version, dataset, k, setting_name, setting_value, recall, p50_ms, p95_ms, p99_ms, qps, peak_mem_mb (milestone 2)
+- `search.csv`: group, system, version, dataset, k, setting_name, setting_value, recall, p50_ms, p95_ms, p99_ms, db_p50_ms, db_p95_ms, db_p99_ms, qps, peak_mem_mb
 
 *To be filled after the runs.*
 
@@ -285,6 +285,7 @@ docker compose run --rm benchmark python scripts/ddl.py   <dataset>
 docker compose run --rm benchmark python scripts/load.py  <dataset>
 docker compose run --rm benchmark python scripts/index.py <dataset>
 docker compose run --rm benchmark python scripts/check.py <dataset>
+docker compose run --rm benchmark python scripts/benchmark.py <dataset> [--values 16,32,64,128,256]
 docker compose run --rm --no-deps benchmark python scripts/show_config.py <dataset> [--json]
 
 # options of setup / ddl / load / index / check / show_config
@@ -296,7 +297,7 @@ docker compose run --rm --no-deps benchmark python scripts/show_config.py <datas
 ```
 
 The same through `make`: `make up`, `make download DS=…`, `make setup DS=… ARGS="--param …"`,
-`make db Q="1 0 10"`, `make show-config DS=--all`, `make mem-peak`, `make test`, `make clean`.
+`make benchmark DS=…`, `make db Q="1 0 10"`, `make show-config DS=--all`, `make mem-peak`, `make test`, `make clean`.
 
 ### Reproducing the results
 

@@ -192,7 +192,7 @@ index_timeout_s = 0             # 0 = no timeout
 memory_source = "cgroup"        # cgroup (container memory.peak via Docker) | prometheus | off
 restart_before_load = true      # restart Weaviate before loading so memory.peak starts from zero
 prometheus_sampling = true      # sample Weaviate RSS during load/index only, never during search
-sample_interval_s = 0.5
+sample_interval_s = 0.1         # 100 ms sampling per baseline spec
 
 [check]
 samples = 10

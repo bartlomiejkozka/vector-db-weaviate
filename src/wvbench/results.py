@@ -13,7 +13,7 @@ from wvbench import settings
 BUILD_COLUMNS = ["group", "system", "version", "dataset", "ingest_s", "build_s", "index_mb", "db_mb",
                  "peak_mem_mb", "cpu", "cores", "ram_gb", "date", "kmeans_s"]
 SEARCH_COLUMNS = ["group", "system", "version", "dataset", "k", "setting_name", "setting_value", "recall",
-                  "p50_ms", "p95_ms", "p99_ms", "qps", "peak_mem_mb"]
+                  "p50_ms", "p95_ms", "p99_ms", "db_p50_ms", "db_p95_ms", "db_p99_ms", "qps", "peak_mem_mb"]
 
 
 def now() -> datetime:

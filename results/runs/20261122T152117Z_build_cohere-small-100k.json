@@ -1,0 +1,294 @@
+{
+  "row": {
+    "group": "weaviate",
+    "system": "weaviate",
+    "version": "1.40.1",
+    "dataset": "cohere-small-100k",
+    "ingest_s": 98.653,
+    "build_s": 44.123,
+    "index_mb": 39.0,
+    "db_mb": 387.3,
+    "peak_mem_mb": 1307.8,
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 4,
+    "ram_gb": 8.0,
+    "date": "2026-11-22",
+    "kmeans_s": null
+  },
+  "system": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 4,
+    "cpuset": "0-3",
+    "ram_gb": 8.0,
+    "host_ram_gb": "",
+    "host_os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "disk": "SSD",
+    "container": {
+      "cpuset": "0-3",
+      "memory_bytes": 8589934592,
+      "memory_swap_bytes": 8589934592,
+      "image": "cr.weaviate.io/semitechnologies/weaviate:1.40.1",
+      "oom_killed": false
+    },
+    "python": "3.12.12",
+    "libraries": {
+      "weaviate-client": "4.23.1",
+      "h5py": null,
+      "numpy": "2.5.4",
+      "docker": "7.1.0",
+      "requests": "2.34.2"
+    }
+  },
+  "config": {
+    "dataset": "cohere-small-100k",
+    "profile": "small",
+    "profile_reason": "auto: rule #1 (max_raw_gb=1.5) matched raw=0.31 GB, dim=768",
+    "index": {
+      "index": "hnsw",
+      "distance": "auto",
+      "quantizer": "none",
+      "vector_cache_max_objects": 1000000000000,
+      "max_connections": 48,
+      "ef_construction": 256,
+      "ef": -1,
+      "dynamic_ef_min": 100,
+      "dynamic_ef_max": 500,
+      "dynamic_ef_factor": 8,
+      "flat_search_cutoff": 40000,
+      "cleanup_interval_seconds": 300,
+      "rq_bits": 8,
+      "rescore_limit": -1,
+      "pq_segments": 0,
+      "pq_centroids": 256,
+      "training_limit": 100000,
+      "max_posting_size_kb": 48,
+      "replicas": 4,
+      "search_probe": 256,
+      "sweep_param": "ef",
+      "sweep_values": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        96,
+        128,
+        192,
+        256,
+        384,
+        512
+      ]
+    },
+    "sections": {
+      "estimator": {
+        "mode": "detailed",
+        "memory_limit_gb": 8.0,
+        "simple_factor": 1.5,
+        "bytes_per_link": 10,
+        "overhead_factor": 1.25,
+        "budget_fraction": 0.85
+      },
+      "oversize": {
+        "policy": "reject",
+        "fallback": "hnsw_rq8"
+      },
+      "schema": {
+        "store_row_id": true,
+        "row_id_filterable": false,
+        "store_cluster_id": true,
+        "vector_name": "vector"
+      },
+      "ingest": {
+        "mode": "client_fixed",
+        "read_chunk": 50000,
+        "batch_size": 1000,
+        "concurrent_requests": 2,
+        "stream_concurrency": 1,
+        "max_errors": 0
+      },
+      "timing": {
+        "mode": "auto",
+        "poll_interval_s": 1.0,
+        "index_timeout_s": 0
+      },
+      "metrics": {
+        "memory_source": "cgroup",
+        "restart_before_load": true,
+        "prometheus_sampling": true,
+        "sample_interval_s": 0.1
+      },
+      "check": {
+        "samples": 10,
+        "seed": 42
+      },
+      "run": {
+        "group": "weaviate",
+        "system": "weaviate"
+      }
+    },
+    "layers": [
+      {
+        "source": "defaults",
+        "values": {
+          "index": "hnsw",
+          "distance": "auto",
+          "quantizer": "none",
+          "vector_cache_max_objects": 1000000000000,
+          "max_connections": 32,
+          "ef_construction": 128,
+          "ef": -1,
+          "dynamic_ef_min": 100,
+          "dynamic_ef_max": 500,
+          "dynamic_ef_factor": 8,
+          "flat_search_cutoff": 40000,
+          "cleanup_interval_seconds": 300,
+          "rq_bits": 8,
+          "rescore_limit": -1,
+          "pq_segments": 0,
+          "pq_centroids": 256,
+          "training_limit": 100000,
+          "max_posting_size_kb": 48,
+          "replicas": 4,
+          "search_probe": 256,
+          "sweep_param": "ef",
+          "sweep_values": [
+            16,
+            24,
+            32,
+            48,
+            64,
+            96,
+            128,
+            192,
+            256,
+            384,
+            512
+          ]
+        }
+      },
+      {
+        "source": "profiles.small",
+        "values": {
+          "max_connections": 48,
+          "ef_construction": 256
+        }
+      }
+    ],
+    "estimate": {
+      "mode": "detailed",
+      "fits": true,
+      "formula": "(vectors 0.31 GB + graph 0.10 GB) x 1.25",
+      "raw_mb": 307.2,
+      "vector_mb": 307.2,
+      "graph_mb": 96.0,
+      "total_mb": 504.0,
+      "budget_mb": 6800.0
+    },
+    "notes": []
+  },
+  "schema": {
+    "definition": {
+      "collection": "Cohere_small_100k",
+      "baseline_table": "cohere_small_100k",
+      "columns": [
+        {
+          "column": "id",
+          "weaviate": "object UUID = UUID(int=row)",
+          "type": "64-bit integer (encoded)"
+        },
+        {
+          "column": "id",
+          "weaviate": "property row_id",
+          "type": "INT (int64)",
+          "filterable": false
+        },
+        {
+          "column": "cluster_id",
+          "weaviate": "property cluster_id",
+          "type": "INT (int64)",
+          "filterable": true
+        },
+        {
+          "column": "vector",
+          "weaviate": "named vector 'vector'",
+          "type": "float32[768]"
+        }
+      ],
+      "shards": 1,
+      "replication_factor": 1
+    },
+    "index": {
+      "type": "hnsw",
+      "distance": "cosine",
+      "max_connections": 48,
+      "ef_construction": 256,
+      "ef": -1,
+      "dynamic_ef_min": 100,
+      "dynamic_ef_max": 500,
+      "dynamic_ef_factor": 8,
+      "flat_search_cutoff": 40000,
+      "vector_cache_max_objects": 1000000000000,
+      "cleanup_interval_seconds": 300,
+      "quantizer": "none"
+    },
+    "timing_mode": "async",
+    "server_version": "1.40.1",
+    "server_env": {
+      "CLUSTER_BIND_ADDR": "0.0.0.0",
+      "AUTOSCHEMA_ENABLED": "false",
+      "PROMETHEUS_MONITORING_ENABLED": "true",
+      "QUERY_MAXIMUM_RESULTS": "10000",
+      "CLUSTER_HOSTNAME": "node1",
+      "GOMAXPROCS": "4",
+      "QUERY_DEFAULTS_LIMIT": "10",
+      "PERSISTENCE_DATA_PATH": "/db",
+      "GOMEMLIMIT": "6800MiB",
+      "AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED": "true",
+      "ENABLE_MODULES": "",
+      "CLUSTER_ADVERTISE_ADDR": "127.0.0.1",
+      "LOG_LEVEL": "warning",
+      "PERSISTENCE_HNSW_MAX_LOG_SIZE": "1GiB",
+      "LIMIT_RESOURCES": "false",
+      "DISABLE_TELEMETRY": "true",
+      "DEFAULT_QUANTIZATION": "none",
+      "DEFAULT_VECTORIZER_MODULE": "none",
+      "ASYNC_INDEXING": "true",
+      "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    }
+  },
+  "load": {
+    "load_s": 98.653,
+    "rows": 100000,
+    "failed": 0,
+    "mode": "client_fixed",
+    "peak_mem_mb": 1186.5,
+    "rss_peak_mb": 1182.4
+  },
+  "index": {
+    "ingest_s": 98.653,
+    "build_s": 44.123,
+    "timing_mode": "async",
+    "wait_s": 44.123,
+    "peak_mem_mb": 1307.8,
+    "rss_peak_mb": 1304.4,
+    "index_mb": 39.0,
+    "db_mb": 387.3
+  },
+  "check": {
+    "count": 100000,
+    "expected": 100000,
+    "sampled_ids": [
+      8594,
+      8924,
+      9417,
+      20146,
+      43299,
+      43885,
+      65452,
+      69735,
+      77389,
+      85856
+    ],
+    "problems": []
+  }
+}

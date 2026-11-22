@@ -44,29 +44,20 @@ def run(params: list[str], dataset_name: str) -> list[tuple[int, float]]:
             raise ConfigError(f"collection {info.collection} does not exist; load {dataset_name} first")
         coll = client.collections.use(info.collection)
 
-        # Try near_object first
-        try:
-            res = coll.query.near_object(
-                near_object=target_uuid,
-                target_vector=vector_name,
-                limit=k + 1,
-                return_properties=[],
-                return_metadata=MetadataQuery(distance=True),
-            )
-        except Exception:
-            # Fallback to fetching vector and using near_vector
-            vec_obj = coll.query.fetch_object_by_id(target_uuid, include_vector=True)
-            if vec_obj is None or not vec_obj.vector:
-                vec = ds.read_rows(info.path, "train", [stored_id])[0]
-            else:
-                vec = vec_obj.vector.get(vector_name) or list(vec_obj.vector.values())[0]
-            res = coll.query.near_vector(
-                near_vector=vec,
-                target_vector=vector_name,
-                limit=k + 1,
-                return_properties=[],
-                return_metadata=MetadataQuery(distance=True),
-            )
+        # Retrieve stored vector
+        vec_obj = coll.query.fetch_object_by_id(target_uuid, include_vector=True)
+        if vec_obj is not None and vec_obj.vector:
+            vec = vec_obj.vector.get(vector_name) or list(vec_obj.vector.values())[0]
+        else:
+            vec = ds.read_rows(info.path, "train", [stored_id])[0]
+
+        res = coll.query.near_vector(
+            near_vector=vec,
+            target_vector=vector_name,
+            limit=k + 1,
+            return_properties=[],
+            return_metadata=MetadataQuery(distance=True),
+        )
     finally:
         client.close()
 

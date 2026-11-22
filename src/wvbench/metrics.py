@@ -69,6 +69,23 @@ class WeaviateContainer:
                          "|| cat /sys/fs/cgroup/memory/memory.usage_in_bytes")
         return int(out) if out and out.isdigit() else None
 
+    def container_rss_bytes(self) -> int | None:
+        """RSS over all processes of the database container using psutil, cgroup or fallback."""
+        if not self.available:
+            return None
+        try:
+            import psutil
+            pid = self._container.attrs.get("State", {}).get("Pid")
+            if pid and pid > 0:
+                proc = psutil.Process(pid)
+                total = proc.memory_info().rss
+                for child in proc.children(recursive=True):
+                    total += child.memory_info().rss
+                return total
+        except Exception:
+            pass
+        return self.current_bytes()
+
     def restart(self) -> None:
         self._container.restart(timeout=60)
         self._container.reload()
@@ -109,19 +126,27 @@ def weaviate_rss_bytes(timeout: float = 2.0) -> int | None:
 
 
 class RssSampler:
-    """Background sampling of Weaviate RSS. Use only around load / index, never around search."""
+    """Background sampling of Weaviate RSS (sampled every 100 ms with psutil / cgroup / prometheus)."""
 
-    def __init__(self, interval_s: float = 0.5, enabled: bool = True):
+    def __init__(self, interval_s: float = 0.1, enabled: bool = True, container: WeaviateContainer | None = None):
         self.interval_s = interval_s
         self.enabled = enabled
+        self.container = container
         self.peak: int | None = None
         self.samples = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _sample(self) -> int | None:
+        if self.container and self.container.available:
+            val = self.container.container_rss_bytes()
+            if val is not None:
+                return val
+        return weaviate_rss_bytes()
+
     def _run(self) -> None:
         while not self._stop.is_set():
-            v = weaviate_rss_bytes()
+            v = self._sample()
             if v is not None:
                 self.samples += 1
                 self.peak = v if self.peak is None else max(self.peak, v)
@@ -152,17 +177,19 @@ class MemoryProbe:
             self.source = "prometheus"
 
     def sampler(self) -> RssSampler:
-        return RssSampler(float(self.cfg.get("sample_interval_s", 0.5)),
-                          enabled=bool(self.cfg.get("prometheus_sampling", True)) and self.source != "off")
+        return RssSampler(float(self.cfg.get("sample_interval_s", 0.1)),
+                          enabled=self.source != "off",
+                          container=self.container)
 
     def peak_mb(self, sampler: RssSampler | None = None) -> float | None:
         """Peak so far: cgroup peak, or the sampler peak for the prometheus source."""
         if self.source == "cgroup":
             v = self.container.peak_bytes()
-            return round(v / MB, 1) if v is not None else None
-        if self.source == "prometheus":
-            vals = [x for x in (sampler.peak if sampler else None, weaviate_rss_bytes()) if x is not None]
-            return round(max(vals) / MB, 1) if vals else None
+            if v is not None:
+                return round(v / MB, 1)
+        # Fall back to sampler peak or prometheus
+        vals = [x for x in (sampler.peak if sampler else None, weaviate_rss_bytes()) if x is not None]
+        return round(max(vals) / MB, 1) if vals else None
         return None
 
 

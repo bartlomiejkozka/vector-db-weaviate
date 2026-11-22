@@ -16,6 +16,6 @@ COPY config ./config
 COPY src ./src
 COPY scripts ./scripts
 COPY db /usr/local/bin/db
-RUN chmod +x /usr/local/bin/db
+RUN sed -i 's/\r$//' /usr/local/bin/db && chmod +x /usr/local/bin/db
 
 CMD ["db", "--help"]

@@ -31,6 +31,9 @@ setup: up ## Schema -> load -> index -> check -> build.csv: make setup DS=... [A
 ddl load index check: up ## Run a single step: make load DS=...
 	$(RUN) benchmark python scripts/$@.py $(DS) $(ARGS)
 
+benchmark: up ## Run search benchmark: make benchmark DS=... [ARGS="--values 16,32,64"]
+	$(RUN) benchmark python scripts/benchmark.py $(DS) $(ARGS)
+
 show-config: ## Resolved configuration: make show-config DS=... (or DS=--all)
 	$(RUN) --no-deps benchmark python scripts/show_config.py $(DS) $(ARGS)
 

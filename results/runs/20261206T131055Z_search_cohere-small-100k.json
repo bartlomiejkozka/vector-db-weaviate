@@ -1,0 +1,187 @@
+{
+  "dataset": {
+    "name": "cohere-small-100k",
+    "path": "/data/cohere-small-100k",
+    "source": "file",
+    "rows": 100000,
+    "dim": 768,
+    "distance": "cosine",
+    "metric": "cosine",
+    "point_type": "float32",
+    "n_queries": 1000,
+    "gt_k": 1000,
+    "median_radius": 0.142,
+    "table": "cohere_small_100k",
+    "collection": "Cohere_small_100k"
+  },
+  "protocol": {
+    "goals": [
+      1,
+      4
+    ],
+    "k": [
+      10,
+      100
+    ],
+    "n_queries": 50,
+    "warmup": 5,
+    "passes": 1,
+    "sweep": null
+  },
+  "server": {
+    "version": "1.40.1",
+    "container": {
+      "cpu": "Apple M5 Pro",
+      "cpuset": "0-3",
+      "cpu_quota": 4.0,
+      "cores": 4,
+      "ram_gb": 12.0,
+      "python": "3.12.12",
+      "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+      "libraries": {
+        "weaviate-client": "4.23.1",
+        "numpy": "2.5.4",
+        "requests": "2.34.2"
+      }
+    },
+    "memory": {
+      "current_mb": 1377.2,
+      "cgroup_peak_mb": 1703.6,
+      "sampled_peak_mb": 1339.7,
+      "sampler_running": false,
+      "samples": 187
+    },
+    "env": {
+      "ASYNC_INDEXING": "false",
+      "GOMAXPROCS": "4",
+      "GOMEMLIMIT": "10GiB",
+      "QUERY_MAXIMUM_RESULTS": "2000000",
+      "PERSISTENCE_DATA_PATH": "/db"
+    },
+    "dataset": "cohere-small-100k",
+    "rows": 100000,
+    "index": {
+      "type": "flat",
+      "ef": null,
+      "quantizer": null,
+      "distance": "VectorDistances.COSINE"
+    },
+    "disk": {
+      "db_mb": 654.3,
+      "collection_mb": 654.1,
+      "index_mb": null
+    }
+  },
+  "client": {
+    "cpu": "Apple M5 Pro",
+    "cpuset": "4",
+    "cpu_quota": 1.0,
+    "cores": 1,
+    "ram_gb": 2.0,
+    "python": "3.12.12",
+    "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+    "libraries": {
+      "weaviate-client": "4.23.1",
+      "numpy": "2.5.4",
+      "requests": "2.34.2"
+    }
+  },
+  "host": {
+    "host_cpu": "Apple M5 Pro",
+    "host_os": "Darwin 27.2.0",
+    "host_ram_gb": "unknown",
+    "host_disk": ""
+  },
+  "date": "2026-12-06T13:10:55.725631+00:00",
+  "elapsed_s": 3.1,
+  "rows": [
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 10,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": 1.0,
+      "p50_ms": 19.99,
+      "p95_ms": 21.236,
+      "p99_ms": 21.887,
+      "db_p50_ms": 18.399,
+      "db_p95_ms": 19.568,
+      "db_p99_ms": 20.41,
+      "goal": 1,
+      "params": "first 50 test queries, k=10",
+      "calls": 50,
+      "mean_ms": 20.157,
+      "db_mean_ms": 18.634,
+      "n_results": 10.0
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 100,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": 1.0,
+      "p50_ms": 20.058,
+      "p95_ms": 21.863,
+      "p99_ms": 22.922,
+      "db_p50_ms": 18.631,
+      "db_p95_ms": 20.406,
+      "db_p99_ms": 21.119,
+      "goal": 1,
+      "params": "first 50 test queries, k=100",
+      "calls": 50,
+      "mean_ms": 20.351,
+      "db_mean_ms": 18.896,
+      "n_results": 100.0
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 10,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 183.313,
+      "p95_ms": 183.313,
+      "p99_ms": 183.313,
+      "db_p50_ms": 181.932,
+      "db_p95_ms": 181.932,
+      "db_p99_ms": 181.932,
+      "goal": 4,
+      "params": "ids=0,10000,20000,30000,40000,50000,60000,70000,80000,90000, k=10",
+      "calls": 1,
+      "mean_ms": 183.313,
+      "db_mean_ms": 181.932,
+      "n_results": 10.0
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 100,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 190.54,
+      "p95_ms": 190.54,
+      "p99_ms": 190.54,
+      "db_p50_ms": 189.226,
+      "db_p95_ms": 189.226,
+      "db_p99_ms": 189.226,
+      "goal": 4,
+      "params": "ids=0,10000,20000,30000,40000,50000,60000,70000,80000,90000, k=100",
+      "calls": 1,
+      "mean_ms": 190.54,
+      "db_mean_ms": 189.226,
+      "n_results": 100.0
+    }
+  ]
+}

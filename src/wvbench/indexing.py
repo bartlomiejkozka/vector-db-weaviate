@@ -1,12 +1,16 @@
-"""Index build timing.
+"""Waiting until the loaded data can be searched, and index build timing.
 
-timing.mode:
+flat (Common Baseline, no index): nothing is built. With ASYNC_INDEXING=true Weaviate
+still puts the vectors in a queue first, so populate waits until the queue is empty and
+counts that wait into ingest_s ("until the data can be searched").
+
+hnsw, timing.mode:
   async - ASYNC_INDEXING=true. Objects are stored first and queued for the
-          vector index. build_s = time from the end of loading until the queue
+          vector index. index_s = time from the end of loading until the queue
           of every shard is empty and no shard is INDEXING. Note: indexing of
           the queue already starts while loading runs.
   sync  - ASYNC_INDEXING=false. The index is built during the insert, so
-          ingest_s = load + index and build_s stays empty (baseline DDL exception).
+          ingest_s = load + index and index_s stays empty (baseline DDL exception).
   auto  - take the mode from ASYNC_INDEXING (the same .env value is given to
           the Weaviate and the client container).
 """
@@ -31,11 +35,13 @@ def _truthy(v: str | None) -> bool | None:
     return v.strip().lower() in ("1", "true", "yes", "on")
 
 
-def timing_mode(timing_cfg: dict, server_env: dict[str, str] | None = None) -> str:
+def timing_mode(timing_cfg: dict, server_env: dict[str, str] | None = None, index_kind: str = "hnsw") -> str:
     """Resolve timing.mode and check it against the server's ASYNC_INDEXING."""
     server = _truthy((server_env or {}).get("ASYNC_INDEXING"))
     client_side = _truthy(os.getenv("ASYNC_INDEXING"))
     actual = server if server is not None else client_side
+    if index_kind == "flat":  # no index: ingest_s always runs until the data is searchable
+        return "async" if actual else "sync"
     mode = timing_cfg.get("mode", "auto")
     if mode == "auto":
         if actual is None:

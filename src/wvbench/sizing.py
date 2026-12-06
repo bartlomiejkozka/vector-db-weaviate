@@ -14,26 +14,13 @@ def raw_bytes(rows: int, dim: int) -> int:
     return rows * dim * BYTES_PER_FLOAT
 
 
-def pq_segments(index: dict[str, Any], dim: int) -> int:
-    seg = int(index.get("pq_segments") or 0)
-    return seg if seg > 0 else max(1, dim // 8)
-
-
 def compression_factor(index: dict[str, Any], dim: int) -> float:
     """How many times smaller the in-memory vectors are than raw float32."""
-    if index["index"] == "hfresh":
-        return 32.0  # RQ 1-bit is mandatory for HFresh
     q = index.get("quantizer", "none")
-    if q == "none":
+    if q == "none" or index["index"] == "flat":
         return 1.0
-    if q == "sq":
-        return 4.0
-    if q == "bq":
-        return 32.0
     if q == "rq":
         return {8: 4.0, 4: 8.0, 1: 32.0}[int(index.get("rq_bits", 8))]
-    if q == "pq":
-        return dim * BYTES_PER_FLOAT / pq_segments(index, dim)  # one byte per segment
     raise ValueError(f"unknown quantizer {q!r}")
 
 
@@ -66,8 +53,8 @@ def estimate(rows: int, dim: int, index: dict[str, Any], est: dict[str, Any]) ->
     """Estimate peak memory of a configuration.
 
     vector_bytes: vectors held in RAM = min(rows, vector_cache_max_objects) x dim x 4 / compression
-                  (HFresh: rows x replicas x dim x 4 / 32, postings may hold a vector up to `replicas` times)
-    graph_bytes:  HNSW layer 0 = rows x 2 x max_connections x bytes_per_link (0 for flat / hfresh)
+                  (flat: all vectors, read through the page cache during a scan)
+    graph_bytes:  HNSW layer 0 = rows x 2 x max_connections x bytes_per_link (0 for flat)
 
     simple:   vector_bytes x simple_factor <= memory_limit
     detailed: (vector_bytes + graph_bytes) x overhead_factor <= memory_limit x budget_fraction
@@ -75,16 +62,13 @@ def estimate(rows: int, dim: int, index: dict[str, Any], est: dict[str, Any]) ->
     raw = raw_bytes(rows, dim)
     kind = index["index"]
     comp = compression_factor(index, dim)
-    if kind == "hfresh":
-        vectors = rows * int(index.get("replicas", 4)) * dim * BYTES_PER_FLOAT / comp
-    else:
-        cached = min(rows, int(index.get("vector_cache_max_objects", rows)))
-        vectors = cached * dim * BYTES_PER_FLOAT / comp
+    cached = rows if kind == "flat" else min(rows, int(index.get("vector_cache_max_objects", rows)))
+    vectors = cached * dim * BYTES_PER_FLOAT / comp
     graph = 0.0
     if kind == "hnsw":
         graph = rows * 2 * int(index["max_connections"]) * float(est.get("bytes_per_link", 10))
 
-    limit = float(est.get("memory_limit_gb", 8.0)) * GB
+    limit = float(est.get("memory_limit_gb", 12.0)) * GB
     mode = est.get("mode", "detailed")
     if mode == "simple":
         factor = float(est.get("simple_factor", 1.5))

@@ -275,33 +275,41 @@ def queries(path: str | Path, n: int | None = None) -> np.ndarray:
     return np.array(vecs, dtype=np.float32)
 
 
-def ground_truth(path: str | Path, n_queries: int | None = None, max_k: int = 100) -> np.ndarray:
-    """Read ground_truth.csv: returns (n_queries, max_k) int64 matrix of true neighbor IDs."""
-    gt_file = _resolve_file_path(path, "ground_truth.csv")
-    neighbors_map: dict[int, list[tuple[int, int]]] = {}  # qid -> [(rank, nid)]
+def ground_truth_with_distances(path: str | Path, n_queries: int | None = None,
+                                max_k: int = 100) -> tuple[np.ndarray, np.ndarray]:
+    """Read ground_truth.csv (query_id, rank, neighbor_id, distance).
 
+    Returns (ids, distances), both of shape (n_queries, max_k); missing cells are -1 / nan.
+    Rows are sorted by query_id, so reading stops after the last wanted query.
+    """
+    gt_file = _resolve_file_path(path, "ground_truth.csv")
+    ids_map: dict[int, dict[int, tuple[int, float]]] = {}
     with open(gt_file, "r", encoding="utf-8") as f:
         r = csv.reader(f)
-        header = next(r, None)
-        # Expected columns: query_id, rank, neighbor_id, distance
+        next(r, None)  # header
         for row in r:
             if not row:
                 continue
             qid = int(row[0])
             if n_queries is not None and qid >= n_queries:
-                continue
+                break
             rank = int(row[1])
             if rank >= max_k:
                 continue
-            nid = int(row[2])
-            neighbors_map.setdefault(qid, []).append((rank, nid))
+            dist = float(row[3]) if len(row) > 3 and row[3] != "" else float("nan")
+            ids_map.setdefault(qid, {})[rank] = (int(row[2]), dist)
 
-    actual_n = n_queries if n_queries is not None else (max(neighbors_map.keys()) + 1 if neighbors_map else 0)
-    matrix = np.full((actual_n, max_k), fill_value=-1, dtype=np.int64)
-    for qid, items in neighbors_map.items():
+    actual_n = n_queries if n_queries is not None else (max(ids_map) + 1 if ids_map else 0)
+    ids = np.full((actual_n, max_k), fill_value=-1, dtype=np.int64)
+    dists = np.full((actual_n, max_k), fill_value=np.nan, dtype=np.float64)
+    for qid, ranks in ids_map.items():
         if qid < actual_n:
-            for rank, nid in items:
-                if rank < max_k:
-                    matrix[qid, rank] = nid
+            for rank, (nid, d) in ranks.items():
+                ids[qid, rank] = nid
+                dists[qid, rank] = d
+    return ids, dists
 
-    return matrix
+
+def ground_truth(path: str | Path, n_queries: int | None = None, max_k: int = 100) -> np.ndarray:
+    """Read ground_truth.csv: returns (n_queries, max_k) int64 matrix of true neighbor IDs."""
+    return ground_truth_with_distances(path, n_queries, max_k)[0]

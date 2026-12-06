@@ -1,6 +1,6 @@
 """Check step: row count, dimension and ~10 random ids against the file.
 
-    docker compose run --rm benchmark python scripts/check.py glove-200-cosine
+    docker compose run --rm populate python scripts/check.py glove-200-angular
 """
 import sys
 from pathlib import Path

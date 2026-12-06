@@ -1,7 +1,9 @@
 .git
 .venv
+.env
+.env.old
 data
 results
-*.hdf5
+docs
 *.pdf
 **/__pycache__

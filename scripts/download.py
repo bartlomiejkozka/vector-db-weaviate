@@ -1,6 +1,9 @@
-"""Download step: fetch <dataset>.hdf5 into /data and print its size and sha256.
+"""Download step: fetch train.csv, test.csv, ground_truth.csv and manifest.json of a dataset
+from Hugging Face (zuzaj/ADB) into /data/<dataset>/ and print the size and sha256 of train.csv.
 
-    docker compose run --rm download glove-200-cosine
+Only needed locally: on the course server the files are already in ~ads/ADS.
+
+    docker compose run --rm download cohere-small-100k
 """
 import sys
 from pathlib import Path

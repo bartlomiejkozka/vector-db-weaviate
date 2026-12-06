@@ -1,4 +1,4 @@
-"""Post-load check (baseline step 5): row count, dimension, ~10 random ids match the file."""
+"""Post-load check (Common Baseline §5): row count, dimension, ~10 random ids return the vectors of the file."""
 
 from __future__ import annotations
 
@@ -36,8 +36,6 @@ def run_check(client: weaviate.WeaviateClient, r: Resolved, log=print) -> dict:
             problems.append(f"id {row}: dimension {got.shape[0]} != {r.info.dim}")
         elif not np.allclose(got, exp, rtol=1e-6, atol=1e-6):
             problems.append(f"id {row}: vector differs from the file (max abs diff {np.abs(got - exp).max():.3g})")
-        if r.section("schema")["store_row_id"] and obj.properties.get("row_id") != row:
-            problems.append(f"id {row}: row_id property is {obj.properties.get('row_id')}")
 
     result = {"count": count, "expected": r.info.rows, "sampled_ids": rows, "problems": problems}
     if problems:

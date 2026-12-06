@@ -8,8 +8,8 @@ import unittest
 import uuid
 from unittest import mock
 
+from wvbench import cliargs, indexing, sizing
 from wvbench import dataset as ds
-from wvbench import indexing, sizing
 from wvbench.resolve import OversizeError, resolve
 from wvbench.settings import ConfigError, ProfileConfig, parse_params
 
@@ -52,6 +52,27 @@ class ResolveTest(unittest.TestCase):
         info = kw.pop("info", None) or _from_registry(name)
         return resolve(name, pc=self.pc, info=info, **kw)
 
+    def test_flat_is_the_default(self):
+        args = cliargs.parse(cliargs.parser("t"), ["cohere-small-100k"])
+        self.assertEqual(args.index, "flat")
+        self.assertEqual(cliargs.profile(args), "flat")
+        r = self.r("cohere-small-100k", profile=cliargs.profile(args))
+        self.assertEqual(r.index["index"], "flat")
+        self.assertEqual(r.index["sweep_values"], [])
+
+    def test_index_and_ingest_flags(self):
+        p = cliargs.parser("t")
+        cliargs.add_ingest(p)
+        args = cliargs.parse(p, ["glove-200-angular", "--index", "hnsw", "--ingest", "server",
+                                 "--stream-concurrency", "2"])
+        self.assertIsNone(cliargs.profile(args))                  # automatic HNSW profile
+        params = cliargs.params(args)
+        self.assertIn("ingest.mode=server_side", params)
+        self.assertIn("ingest.stream_concurrency=2", params)
+        r = self.r("glove-200-angular", params=params)
+        self.assertEqual(r.section("ingest")["mode"], "server_side")
+        self.assertEqual(r.index["index"], "hnsw")
+
     def test_auto_profiles(self):
         for name, profile in EXPECTED.items():
             with self.subTest(name=name):
@@ -61,7 +82,7 @@ class ResolveTest(unittest.TestCase):
                 self.assertEqual(r.info.metric, "cosine")
 
     def test_baseline_rule_simple_mode(self):
-        # simple mode with full cache and no quantizer is the baseline rule raw x 1.5 <= 8 GB
+        # simple mode with full cache and no quantizer is the rule raw x 1.5 <= 12 GB
         for name in EXPECTED:
             with self.subTest(name=name):
                 self.assertTrue(self.r(name, params=["estimator.mode=simple"]).estimate.fits)
@@ -73,11 +94,10 @@ class ResolveTest(unittest.TestCase):
             self.r("oversized-test", info=OVERSIZED_INFO)
 
     def test_oversized_fallbacks(self):
-        # 10M x 768 floats is ~30GB raw, fallback with hnsw_rq8 (4x) still exceeds 8GB
-        # but with hfresh (32x) or large compression it can fit or test fallback selection
+        # 3M x 768 floats is ~9.2 GB raw: no HNSW rule matches, hnsw_rq8 (4x smaller) fits 12 GB
         medium_oversized = ds.DatasetInfo(
             name="medium-oversized", path="", source="registry",
-            rows=2_000_000, dim=768, distance="cosine", metric="cosine",
+            rows=3_000_000, dim=768, distance="cosine", metric="cosine",
             point_type="float32", n_queries=1000, gt_k=100
         )
         r = self.r("medium-oversized", info=medium_oversized, params=["oversize.policy=fallback"])
@@ -119,12 +139,7 @@ class SizingTest(unittest.TestCase):
         self.assertEqual(sizing.compression_factor(base, 768), 1)
         self.assertEqual(sizing.compression_factor({**base, "quantizer": "rq", "rq_bits": 8}, 768), 4)
         self.assertEqual(sizing.compression_factor({**base, "quantizer": "rq", "rq_bits": 1}, 768), 32)
-        self.assertEqual(sizing.compression_factor({**base, "quantizer": "pq", "pq_segments": 0}, 768), 32)
-        self.assertEqual(sizing.compression_factor({"index": "hfresh"}, 768), 32)
-
-    def test_pq_auto_segments_divide_dim(self):
-        for dim in (200, 256, 768):
-            self.assertEqual(dim % sizing.pq_segments({"pq_segments": 0}, dim), 0)
+        self.assertEqual(sizing.compression_factor({"index": "flat", "quantizer": "none"}, 768), 1)
 
     def test_rules(self):
         rules = [{"profile": "a", "max_raw_gb": 1, "min_dim": 500}, {"profile": "b", "max_raw_gb": 1}]
@@ -165,6 +180,8 @@ class MiscTest(unittest.TestCase):
                 indexing.timing_mode({"mode": "auto"}, {})
         with mock.patch.dict(os.environ, {"ASYNC_INDEXING": "false"}):
             self.assertEqual(indexing.timing_mode({"mode": "auto"}, {}), "sync")
+            # flat: no index, the configured HNSW timing mode does not matter
+            self.assertEqual(indexing.timing_mode({"mode": "async"}, {}, "flat"), "sync")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# wvb: short, human-friendly commands for the whole project.
+# An alternative to `scripts/compose.sh run --rm ...`; both do exactly the same.
+#
+#   ./wvb help                      all commands
+#   ./wvb start                     build the images (first time) and start the database
+#   ./wvb populate cohere-small-100k
+#   ./wvb db 1 1000 10              one goal (default dataset from .env: WVB_DATASET)
+#   ./wvb db 2 0 10 -d glove-200-angular
+#   ./wvb benchmark cohere-small-100k
+#   ./wvb all cohere-small-100k glove-200-angular
+#
+# Tip: alias wvb="$PWD/wvb"   (then just: wvb db 2 0 10, from any folder)
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
+
+C=scripts/compose.sh
+. scripts/hostinfo.sh                      # HOST_CPU_MODEL / HOST_OS / HOST_RAM_GB for the results
+
+usage() {
+    cat <<'EOF'
+wvb: Weaviate benchmark (Common Baseline), short commands
+
+Database
+  wvb start                  build images if missing, start the database (Weaviate + query server)
+  wvb stop                   stop all containers, keep the loaded data
+  wvb restart                fresh database container, keep the loaded data
+  wvb reset                  stop and DELETE the loaded data (database volume)
+  wvb status                 containers + what the database holds
+  wvb logs                   follow the database log (Ctrl-C to quit)
+
+Data and measurements
+  wvb download <ds>          download a dataset from Hugging Face (local only; the server has them)
+  wvb populate <ds> [opts]   load train.csv -> results/build.csv
+                               opts: --ingest client|dynamic|server  --index flat|hnsw
+  wvb check <ds>             row count, dimension, 10 random vectors
+  wvb db <goal> <params...> [-d <ds>] [--time N]
+                             one goal, for example:
+                               wvb db 1 1000 10            recall@10 of the first 1000 test queries
+                               wvb db 2 0 10               10 nearest neighbours of id 0
+                               wvb db 5 0 0.142            neighbours of id 0 within radius 0.142
+  wvb benchmark <ds> [opts]  all goals, full protocol -> results/search.csv
+                               opts: --goals 1,2,5  --passes 1  --queries 100  --sweep 16,32,64
+  wvb all <ds>...            every dataset one after another: fresh database, populate,
+                             benchmark; the database is deleted at the end (KEEP_DB=1 keeps it)
+
+Other
+  wvb build                  (re)build the images
+  wvb config <ds> [opts]     resolved configuration (index, batch sizes, radius)
+  wvb shell                  bash inside a client container
+  wvb test                   unit tests (local Python, no database)
+  wvb compose <args...>      any compose command, e.g. wvb compose ps
+
+Datasets: cohere-small-100k nytimes-256-angular glove-200-angular pubmed-arxiv
+          ccnews-nomic-768-normalized
+Settings (data folder, CPU / memory limits, INDEX, INGEST_MODE, WVB_DATASET): .env
+EOF
+}
+
+need_ds() {
+    if [ -z "${1:-}" ] || [ "${1#-}" != "$1" ]; then
+        echo "wvb $cmd: dataset missing, e.g. wvb $cmd cohere-small-100k" >&2
+        exit 2
+    fi
+}
+
+images_present() {
+    local engine=docker
+    command -v podman >/dev/null 2>&1 && [ -z "${COMPOSE:-}" ] && engine=podman
+    $engine image inspect localhost/wvbench-db:latest localhost/wvbench-client:latest >/dev/null 2>&1
+}
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+    help|-h|--help) usage ;;
+
+    build)    exec $C build "$@" ;;
+    start|up)
+        images_present || $C build
+        $C up -d db
+        echo "database started; the first query waits until it is ready (wvb logs to watch)" ;;
+    stop|down) exec $C down ;;
+    restart)   exec $C up -d --force-recreate db ;;
+    reset|clean)
+        echo "deleting the database container and volume (all loaded datasets)"
+        exec $C down -v ;;
+    status)
+        $C ps
+        $C run --rm --no-deps client python -c \
+            "from wvbench.client.api import Api; import json; print(json.dumps(Api().stats(), indent=2))" \
+            || echo "(database not running: wvb start)" ;;
+    logs)     exec $C logs -f db ;;
+
+    download) need_ds "${1:-}"; exec $C run --rm download "$@" ;;
+    populate) need_ds "${1:-}"; exec $C run --rm populate "$@" ;;
+    check)    need_ds "${1:-}"; exec $C run --rm client python scripts/check.py "$@" ;;
+    benchmark|bench) need_ds "${1:-}"; exec $C run --rm benchmark "$@" ;;
+    db|goal|q)
+        [ $# -ge 1 ] || { echo "usage: wvb db <goal> <params...> [-d <dataset>]" >&2; exit 2; }
+        args=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -d) args+=(--dataset "${2:?wvb db: -d needs a dataset}"); shift 2 ;;
+                *)  args+=("$1"); shift ;;
+            esac
+        done
+        exec $C run --rm client db "${args[@]}" ;;
+    all|run-all)
+        [ $# -ge 1 ] || { echo "usage: wvb all <dataset>..." >&2; exit 2; }
+        exec scripts/run_all.sh "$@" ;;
+
+    config)   exec $C run --rm --no-deps client python scripts/show_config.py "$@" ;;
+    shell)    exec $C run --rm --no-deps client bash ;;
+    test)
+        PY=python3
+        [ -x .venv/bin/python ] && PY=.venv/bin/python
+        PYTHONPATH=src exec "$PY" -m unittest discover -s tests ;;
+    compose)  exec $C "$@" ;;
+
+    *) echo "wvb: unknown command '$cmd'" >&2; echo >&2; usage >&2; exit 2 ;;
+esac

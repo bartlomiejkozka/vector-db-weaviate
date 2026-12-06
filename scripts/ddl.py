@@ -1,10 +1,10 @@
 """DDL: drop and (re)create the collection - SCHEMA PART + INDEX PART.
 
 The two parts are defined in src/wvbench/schema.py (marked "=== SCHEMA PART ===" and
-"=== INDEX PART ==="). Weaviate needs the index definition when the collection is
-created, so both parts are applied by one create call; see README "Database design".
+"=== INDEX PART ==="). Weaviate needs the index configuration when the collection is
+created (flat = no index, exact search), so both parts are applied by one create call.
 
-    docker compose run --rm benchmark python scripts/ddl.py glove-200-cosine
+    docker compose run --rm populate python scripts/ddl.py glove-200-angular [--index hnsw]
 """
 import sys
 from pathlib import Path

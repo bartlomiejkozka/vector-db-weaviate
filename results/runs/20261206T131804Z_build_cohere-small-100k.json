@@ -1,0 +1,272 @@
+{
+  "row": {
+    "group": "weaviate",
+    "system": "weaviate",
+    "version": "1.40.1",
+    "dataset": "cohere-small-100k",
+    "ingest_s": 17.682,
+    "index_s": null,
+    "index_type": "none (flat, exact)",
+    "db_mb": 647.9,
+    "index_mb": null,
+    "peak_mem_mb": 1330.6,
+    "cpu": "Apple M5 Pro",
+    "cores": 4,
+    "ram_gb": 12.0,
+    "date": "2026-12-06",
+    "ingest_mode": "client_fixed",
+    "rows": 100000
+  },
+  "server": {
+    "version": "1.40.1",
+    "container": {
+      "cpu": "Apple M5 Pro",
+      "cpuset": "0-3",
+      "cpu_quota": 4.0,
+      "cores": 4,
+      "ram_gb": 12.0,
+      "python": "3.12.12",
+      "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+      "libraries": {
+        "weaviate-client": "4.23.1",
+        "numpy": "2.5.4",
+        "requests": "2.34.2"
+      }
+    },
+    "memory": {
+      "current_mb": 1367.4,
+      "cgroup_peak_mb": 1693.8,
+      "sampled_peak_mb": 1330.6,
+      "sampler_running": false,
+      "samples": 187
+    },
+    "env": {
+      "ASYNC_INDEXING": "false",
+      "GOMAXPROCS": "4",
+      "GOMEMLIMIT": "10GiB",
+      "QUERY_MAXIMUM_RESULTS": "2000000",
+      "PERSISTENCE_DATA_PATH": "/db"
+    },
+    "dataset": "cohere-small-100k",
+    "rows": 100000,
+    "index": {
+      "type": "flat",
+      "ef": null,
+      "quantizer": null,
+      "distance": "VectorDistances.COSINE"
+    },
+    "disk": {
+      "db_mb": 654.5,
+      "collection_mb": 654.1,
+      "index_mb": null
+    }
+  },
+  "client": {
+    "cpu": "Apple M5 Pro",
+    "cpuset": "4",
+    "cpu_quota": 1.0,
+    "cores": 1,
+    "ram_gb": 2.0,
+    "python": "3.12.12",
+    "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+    "libraries": {
+      "weaviate-client": "4.23.1",
+      "numpy": "2.5.4",
+      "requests": "2.34.2"
+    }
+  },
+  "host": {
+    "host_cpu": "Apple M5 Pro",
+    "host_os": "Darwin 27.2.0",
+    "host_ram_gb": "48",
+    "host_disk": ""
+  },
+  "config": {
+    "dataset": "cohere-small-100k",
+    "profile": "flat",
+    "profile_reason": "--index flat (no index, exact search)",
+    "index": {
+      "index": "flat",
+      "distance": "auto",
+      "quantizer": "none",
+      "vector_cache_max_objects": 1000000000000,
+      "max_connections": 32,
+      "ef_construction": 128,
+      "ef": -1,
+      "dynamic_ef_min": 100,
+      "dynamic_ef_max": 500,
+      "dynamic_ef_factor": 8,
+      "flat_search_cutoff": 40000,
+      "cleanup_interval_seconds": 300,
+      "rq_bits": 8,
+      "rescore_limit": -1,
+      "sweep_param": "none",
+      "sweep_values": []
+    },
+    "sections": {
+      "estimator": {
+        "mode": "detailed",
+        "memory_limit_gb": 12.0,
+        "simple_factor": 1.5,
+        "bytes_per_link": 10,
+        "overhead_factor": 1.25,
+        "budget_fraction": 0.85
+      },
+      "oversize": {
+        "policy": "reject",
+        "fallback": "hnsw_rq8"
+      },
+      "schema": {
+        "vector_name": "vector"
+      },
+      "ingest": {
+        "mode": "client_fixed",
+        "read_chunk": 50000,
+        "batch_size": 1000,
+        "concurrent_requests": 2,
+        "stream_concurrency": 1,
+        "max_errors": 0
+      },
+      "timing": {
+        "mode": "auto",
+        "poll_interval_s": 1.0,
+        "index_timeout_s": 0
+      },
+      "metrics": {
+        "sample_interval_s": 0.1
+      },
+      "check": {
+        "samples": 10,
+        "seed": 42
+      },
+      "run": {
+        "group": "weaviate",
+        "system": "weaviate"
+      }
+    },
+    "layers": [
+      {
+        "source": "defaults",
+        "values": {
+          "index": "hnsw",
+          "distance": "auto",
+          "quantizer": "none",
+          "vector_cache_max_objects": 1000000000000,
+          "max_connections": 32,
+          "ef_construction": 128,
+          "ef": -1,
+          "dynamic_ef_min": 100,
+          "dynamic_ef_max": 500,
+          "dynamic_ef_factor": 8,
+          "flat_search_cutoff": 40000,
+          "cleanup_interval_seconds": 300,
+          "rq_bits": 8,
+          "rescore_limit": -1,
+          "sweep_param": "ef",
+          "sweep_values": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            512
+          ]
+        }
+      },
+      {
+        "source": "profiles.flat",
+        "values": {
+          "index": "flat",
+          "sweep_param": "none",
+          "sweep_values": []
+        }
+      },
+      {
+        "source": "--param",
+        "values": {
+          "ingest.mode": "client_fixed"
+        }
+      }
+    ],
+    "estimate": {
+      "mode": "detailed",
+      "fits": true,
+      "formula": "(vectors 0.31 GB + graph 0.00 GB) x 1.25",
+      "raw_mb": 307.2,
+      "vector_mb": 307.2,
+      "graph_mb": 0.0,
+      "total_mb": 384.0,
+      "budget_mb": 10200.0
+    },
+    "notes": []
+  },
+  "schema": {
+    "definition": {
+      "collection": "Cohere_small_100k",
+      "baseline_table": "cohere_small_100k",
+      "columns": [
+        {
+          "column": "id",
+          "type": "64-bit integer",
+          "weaviate": "object UUID = UUID(int=row)"
+        },
+        {
+          "column": "vector",
+          "type": "float32[768]",
+          "weaviate": "self-provided named vector 'vector'"
+        }
+      ],
+      "properties": [],
+      "shards": 1,
+      "replication_factor": 1
+    },
+    "index": {
+      "type": "flat",
+      "distance": "cosine",
+      "quantizer": "none"
+    },
+    "index_type": "none (flat, exact)",
+    "timing_mode": "sync",
+    "server_version": "1.40.1",
+    "server_env": {
+      "ASYNC_INDEXING": "false",
+      "GOMAXPROCS": "4",
+      "GOMEMLIMIT": "10GiB",
+      "QUERY_MAXIMUM_RESULTS": "2000000",
+      "PERSISTENCE_DATA_PATH": "/db"
+    }
+  },
+  "load": {
+    "load_s": 17.676,
+    "rows": 100000,
+    "failed": 0,
+    "mode": "client_fixed"
+  },
+  "index": {
+    "ingest_s": 17.682,
+    "index_s": null,
+    "timing_mode": "sync",
+    "wait_s": 0.006,
+    "peak_mem_mb": 1330.6,
+    "db_mb": 647.9,
+    "db_total_mb": 648.3,
+    "index_mb": null
+  },
+  "check": {
+    "count": 100000,
+    "expected": 100000,
+    "sampled_ids": [
+      8594,
+      8924,
+      9417,
+      20146,
+      43299,
+      43885,
+      65452,
+      69735,
+      77389,
+      85856
+    ],
+    "problems": []
+  }
+}

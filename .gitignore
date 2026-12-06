@@ -1,13 +1,13 @@
-# Datasets and database files are never committed (Common Baseline)
+# Datasets and database files are never committed (Common Baseline §6)
 data/
 db-data/
-*.hdf5
-*.hdf5.part
 results/runs/*.state.json
+results/csv/
 
 __pycache__/
 .vscode/
 *.pyc
 .env
+.env.old
 .venv/
 .DS_Store

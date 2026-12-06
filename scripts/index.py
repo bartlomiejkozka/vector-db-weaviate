@@ -1,6 +1,6 @@
-"""Index step: wait until the vector index is built; record build time and index size.
+"""Wait step: until the data can be searched (HNSW: until the graph is built); records times and sizes.
 
-    docker compose run --rm benchmark python scripts/index.py glove-200-cosine
+    docker compose run --rm populate python scripts/index.py glove-200-angular
 """
 import sys
 from pathlib import Path

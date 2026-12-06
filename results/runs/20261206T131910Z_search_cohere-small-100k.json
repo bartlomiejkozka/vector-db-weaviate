@@ -1,0 +1,142 @@
+{
+  "dataset": {
+    "name": "cohere-small-100k",
+    "path": "/data/cohere-small-100k",
+    "source": "file",
+    "rows": 100000,
+    "dim": 768,
+    "distance": "cosine",
+    "metric": "cosine",
+    "point_type": "float32",
+    "n_queries": 1000,
+    "gt_k": 1000,
+    "median_radius": 0.142,
+    "table": "cohere_small_100k",
+    "collection": "Cohere_small_100k"
+  },
+  "protocol": {
+    "goals": [
+      2
+    ],
+    "k": [
+      10,
+      100
+    ],
+    "n_queries": 1000,
+    "warmup": 200,
+    "passes": 1,
+    "sweep": null
+  },
+  "server": {
+    "version": "1.40.1",
+    "container": {
+      "cpu": "Apple M5 Pro",
+      "cpuset": "0-3",
+      "cpu_quota": 4.0,
+      "cores": 4,
+      "ram_gb": 12.0,
+      "python": "3.12.12",
+      "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+      "libraries": {
+        "weaviate-client": "4.23.1",
+        "numpy": "2.5.4",
+        "requests": "2.34.2"
+      }
+    },
+    "memory": {
+      "current_mb": 1389.0,
+      "cgroup_peak_mb": 1713.8,
+      "sampled_peak_mb": 1316.9,
+      "sampler_running": false,
+      "samples": 187
+    },
+    "env": {
+      "ASYNC_INDEXING": "false",
+      "GOMAXPROCS": "4",
+      "GOMEMLIMIT": "10GiB",
+      "QUERY_MAXIMUM_RESULTS": "2000000",
+      "PERSISTENCE_DATA_PATH": "/db"
+    },
+    "dataset": "cohere-small-100k",
+    "rows": 100000,
+    "index": {
+      "type": "flat",
+      "ef": null,
+      "quantizer": null,
+      "distance": "VectorDistances.COSINE"
+    },
+    "disk": {
+      "db_mb": 654.3,
+      "collection_mb": 654.1,
+      "index_mb": null
+    }
+  },
+  "client": {
+    "cpu": "Apple M5 Pro",
+    "cpuset": "4",
+    "cpu_quota": 1.0,
+    "cores": 1,
+    "ram_gb": 2.0,
+    "python": "3.12.12",
+    "platform": "Linux-7.2.11-300.fc45.aarch64-aarch64-with-glibc2.36",
+    "libraries": {
+      "weaviate-client": "4.23.1",
+      "numpy": "2.5.4",
+      "requests": "2.34.2"
+    }
+  },
+  "host": {
+    "host_cpu": "Apple M5 Pro",
+    "host_os": "Darwin 27.2.0",
+    "host_ram_gb": "48",
+    "host_disk": ""
+  },
+  "date": "2026-12-06T13:19:10.187076+00:00",
+  "elapsed_s": 8.2,
+  "rows": [
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 10,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 19.742,
+      "p95_ms": 21.174,
+      "p99_ms": 22.697,
+      "db_p50_ms": 18.668,
+      "db_p95_ms": 19.906,
+      "db_p99_ms": 21.095,
+      "goal": 2,
+      "params": "100 test ids, k=10",
+      "calls": 100,
+      "mean_ms": 20.025,
+      "db_mean_ms": 18.944,
+      "n_results": 10.0
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": 100,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 20.102,
+      "p95_ms": 21.039,
+      "p99_ms": 21.659,
+      "db_p50_ms": 18.986,
+      "db_p95_ms": 19.966,
+      "db_p99_ms": 20.519,
+      "goal": 2,
+      "params": "100 test ids, k=100",
+      "calls": 100,
+      "mean_ms": 20.251,
+      "db_mean_ms": 19.152,
+      "n_results": 100.0
+    }
+  ]
+}

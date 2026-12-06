@@ -1,11 +1,14 @@
 """Bulk load of the train vectors.
 
-The file is always read in chunks of ingest.read_chunk rows (baseline: ~50,000).
-How the objects are sent to Weaviate is chosen by ingest.mode:
-  client_fixed   - client-side batching with a fixed batch size and concurrency
-  client_dynamic - client-side batching, the client adapts the batch size
-  server_side    - server-side batching (Weaviate >= 1.36): one gRPC stream,
-                   the server tells the client how many objects to send next
+train.csv is always read in chunks of ingest.read_chunk rows (baseline: ~50,000), so
+the whole file never has to fit in memory. How the objects are sent to Weaviate is
+chosen by ingest.mode (populate --ingest):
+  client_fixed   (--ingest client)  - client-side batching: fixed batch size and number
+                                      of concurrent requests, tuned "blindly" by us
+  client_dynamic (--ingest dynamic) - client-side batching, the client adapts the batch size
+  server_side    (--ingest server)  - server-side batching (Weaviate >= 1.36): one gRPC
+                                      stream; using an internal queue and backpressure
+                                      the server tells the client how much to send next
 """
 
 from __future__ import annotations
@@ -48,7 +51,6 @@ def _batch_context(collection, cfg: dict):
 
 def load(client: weaviate.WeaviateClient, r: Resolved, log=print) -> IngestResult:
     cfg = r.section("ingest")
-    store_row_id = bool(r.section("schema")["store_row_id"])
     vector_name = r.section("schema")["vector_name"]
     max_errors = int(cfg.get("max_errors", 0))
     collection = client.collections.use(r.info.collection)
@@ -61,7 +63,7 @@ def load(client: weaviate.WeaviateClient, r: Resolved, log=print) -> IngestResul
             for i, vec in enumerate(chunk):
                 row = start + i
                 batch.add_object(
-                    properties={"row_id": row} if store_row_id else {},
+                    properties={},
                     uuid=ds.row_uuid(row),
                     vector={vector_name: vec},
                 )

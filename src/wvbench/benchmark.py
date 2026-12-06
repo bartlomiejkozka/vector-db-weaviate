@@ -1,210 +1,200 @@
-"""Search benchmark (Section 3: Measurements).
+"""Benchmark of the goals (Common Baseline §3 protocol, §7 parameter sets).
 
-Protocol:
-  1. Run 200 warm-up queries (ignored) so Weaviate loads vectors/index into memory.
-  2. For every accuracy setting (e.g. ef in HNSW) and every k (10 and 100):
-     - Run the first 1,000 test queries 3 times (3,000 timed queries total).
-     - One query at a time, single thread, returning IDs only.
-     - Measure client end-to-end latency per query -> p50, p95, p99 (ms) and QPS.
-     - Compute Recall@k against ground_truth.csv.
-     - Sample peak RSS every 100 ms with psutil / cgroup.
-     - Append row to results/search.csv and save full run JSON log.
-  3. Report headline number: latency at lowest setting with Recall@10 >= 0.95.
+Goal 1:  200 warm-up queries (ignored), then the first 1,000 test queries 3 times
+         -> query time = mean of one query over the 3,000 timed queries; recall@k
+         against the ground truth (ties within 1e-5). k = 10 and 100.
+Others:  the goal's parameter set once as warm-up (ignored), then 3 times
+         -> query time = mean of one call over all timed calls.
+
+One call at a time, one thread. Every call is timed by the client around the whole
+call (main number, mean_ms / p50_ms ...) and by the server inside the database
+container (db_mean_ms / db_p50_ms ...). One search.csv row per goal and setting.
 """
 
 from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
-from wvbench import dataset as ds, metrics, results
-from wvbench.resolve import Resolved
-from wvbench.settings import ConfigError
+from wvbench import dataset as ds
+from wvbench import metrics, results, settings
+from wvbench.client import goal1
+from wvbench.client.api import Api
+
+# Common Baseline §7 "Parameters": test ids exist in every dataset (the smallest has 100,000 rows)
+TEST_IDS = list(range(0, 100_000, 1_000))          # 100 ids: 0, 1000, ..., 99000
+SET_IDS = list(range(0, 100_000, 10_000))          # 10 ids: 0, 10000, ..., 90000
+ALL_GOALS = (1, 2, 3, 4, 5, 6, 7, 10, 11)
 
 
-def apply_setting(collection, param: str, value: Any, vector_name: str = "vector") -> None:
-    """Dynamically update search accuracy setting (e.g. ef in HNSW)."""
-    if param == "ef":
-        from weaviate.classes.config import Reconfigure
-        val = int(value)
-        try:
-            collection.config.update(
-                vector_config=Reconfigure.Vectors.update(
-                    name=vector_name,
-                    vector_index_config=Reconfigure.VectorIndex.hnsw(ef=val)
-                )
-            )
-        except Exception:
-            collection.config.update(
-                vector_index_config=Reconfigure.VectorIndex.hnsw(ef=val)
-            )
+@dataclass
+class Case:
+    """One search.csv row: a goal with one parameter setting, made of one or more calls per pass."""
+
+    goal: int
+    label: str
+    calls: list[list[str]]
+    k: int | None = None
 
 
-def restore_default_setting(collection, param: str, vector_name: str = "vector") -> None:
-    """Restore default dynamic setting (ef = -1)."""
-    if param == "ef":
-        apply_setting(collection, "ef", -1, vector_name)
+def _ids(ids: list[int]) -> str:
+    return ",".join(str(i) for i in ids)
 
 
-def run_benchmark(
-    r: Resolved,
-    k_values: list[int] | None = None,
-    sweep_values: list[Any] | None = None,
-    n_queries: int = 1000,
-    warmup_n: int = 200,
-    n_passes: int = 3,
-    log=print,
-) -> list[dict[str, Any]]:
-    info = r.info
-    vector_name = r.section("schema")["vector_name"]
-    group = r.section("run")["group"]
-    system = r.section("run")["system"]
-    sweep_param = r.index.get("sweep_param", "ef")
+def k_values(info: ds.DatasetInfo) -> list[int]:
+    max_k = min(100, info.gt_k or 100)
+    return [k for k in (10, 100) if k <= max_k] or [max_k]
 
-    if sweep_values is None:
-        sweep_values = r.index.get("sweep_values", [16, 32, 64, 128, 256, 512])
 
-    # Datasets with <= 10 neighbors (e.g. uform-wiki-1m) only use k=10
-    if k_values is None:
-        if info.gt_k is not None and info.gt_k < 100:
-            k_values = [10]
-        else:
-            k_values = [10, 100]
+def cases(info: ds.DatasetInfo, goals: tuple[int, ...] = ALL_GOALS, ks: list[int] | None = None) -> list[Case]:
+    """Parameter sets of §7 for goals 2-11 (goal 1 is handled by run_goal1)."""
+    ks = ks or k_values(info)
+    test_ids = [i for i in TEST_IDS if i < info.rows]
+    set_ids = [i for i in SET_IDS if i < info.rows]
+    sid = _ids(set_ids)
+    radius = info.median_radius
+    out: list[Case] = []
+    for k in ks:
+        if 2 in goals:
+            out.append(Case(2, f"{len(test_ids)} test ids, k={k}", [[str(i), str(k)] for i in test_ids], k))
+        if 3 in goals:
+            out.append(Case(3, f"ids={sid}, k={k}", [[sid, str(k)]], k))
+        if 4 in goals:
+            out.append(Case(4, f"ids={sid}, k={k}", [[sid, str(k)]], k))
+        if 7 in goals:
+            # §7 gives no parameter set for goal 7: we use the pairs of goal 17, (id, 99,999 - id).
+            pairs = [(i, 99_999 - i) for i in set_ids if 99_999 - i < info.rows]
+            out.append(Case(7, f"{len(pairs)} pairs (id, 99999-id), k={k}",
+                            [[str(a), str(b), str(k)] for a, b in pairs], k))
+    if radius is None:
+        if set(goals) & {5, 6, 10, 11}:
+            print(f"warning: no median_radius for {info.name} in config/datasets.toml; skipping goals 5, 6, 10, 11",
+                  file=sys.stderr)
+        return out
+    r = f"{radius:g}"
+    if 5 in goals:
+        out.append(Case(5, f"{len(test_ids)} test ids, radius={r}", [[str(i), r] for i in test_ids]))
+    if 6 in goals:
+        out.append(Case(6, f"ids={sid}, radius={r}", [[sid, r]]))
+    if 10 in goals:
+        r_min = f"{radius / 2:g}"
+        out.append(Case(10, f"{len(test_ids)} test ids, r_min={r_min}, r_max={r}",
+                        [[str(i), r_min, r] for i in test_ids]))
+    if 11 in goals:
+        out.append(Case(11, f"ids={sid}, radius={r}", [[sid, r]]))
+    return sorted(out, key=lambda c: (c.goal, c.k or 0))
 
-    log(f"\n========================================================")
-    log(f"Benchmark: {info.name}")
-    log(f"  k values:        {k_values}")
-    log(f"  Sweep param:     {sweep_param} = {sweep_values}")
-    log(f"  Protocol:        {warmup_n} warm-up queries -> {n_queries} queries x {n_passes} passes ({n_queries * n_passes} timed searches/setting)")
-    log(f"========================================================\n")
 
-    # 1. Load test queries and ground truth
-    all_queries = ds.queries(info.path, n=n_queries)
-    actual_n = len(all_queries)
-    if actual_n == 0:
-        raise ConfigError(f"no test queries found in {info.path}")
+class Runner:
+    def __init__(self, api: Api, info: ds.DatasetInfo, passes: int = 3, log: Callable[..., None] = print):
+        self.api = api
+        self.info = info
+        self.passes = passes
+        self.log = log
+        pc = settings.ProfileConfig()
+        self.group = pc.raw["run"]["group"]
+        self.system = pc.raw["run"]["system"]
+        self.stats = api.stats(info.name)
+        self.version = self.stats["version"]
+        self.index = self.stats["index"]
+        self.rows: list[dict[str, Any]] = []
 
-    warmup_queries = all_queries[:min(warmup_n, actual_n)]
-    gt_map = {k: ds.ground_truth(info.path, n_queries=actual_n, max_k=k) for k in k_values}
+    def setting(self) -> tuple[str, str]:
+        if self.index["type"] == "hnsw":
+            return "ef", str(self.index.get("ef"))
+        return "index", self.index["type"]
 
-    # Connect to Weaviate
-    from wvbench import client as wclient
-    client = wclient.connect()
-    try:
-        if not client.collections.exists(info.collection):
-            raise ConfigError(f"collection {info.collection} does not exist; run setup first")
-        coll = client.collections.use(info.collection)
-        server_ver = wclient.server_version(client)
-        container = metrics.WeaviateContainer()
-        sys_info = metrics.system_info(container)
+    def _row(self, goal: int, label: str, k: int | None, client_ms: list[float], db_ms: list[float],
+             n_results: float, recall: float | None = None, setting: tuple[str, str] | None = None) -> dict[str, Any]:
+        c = metrics.latency_stats(client_ms)
+        d = metrics.latency_stats(db_ms, prefix="db_")
+        name, value = setting or self.setting()
+        row = {
+            "group": self.group, "system": self.system, "version": self.version, "dataset": self.info.name,
+            "k": k, "setting_name": name, "setting_value": value,
+            "recall": round(recall, 4) if recall is not None else None,
+            "p50_ms": c["p50_ms"], "p95_ms": c["p95_ms"], "p99_ms": c["p99_ms"],
+            "db_p50_ms": d["db_p50_ms"], "db_p95_ms": d["db_p95_ms"], "db_p99_ms": d["db_p99_ms"],
+            "goal": goal, "params": label, "calls": len(client_ms),
+            "mean_ms": c["mean_ms"], "db_mean_ms": d["db_mean_ms"], "n_results": round(n_results, 2),
+        }
+        results.append_csv("search.csv", results.SEARCH_COLUMNS, row)
+        self.rows.append(row)
+        rec = f" recall={recall:.4f}" if recall is not None else ""
+        self.log(f"  goal {goal:>2} | {label:<45} | {len(client_ms):>5} calls | mean {c['mean_ms']:>9.3f} ms "
+                 f"(db {d['db_mean_ms']:>9.3f}) p99 {c['p99_ms']:>9.3f} | results {n_results:.1f}{rec}")
+        return row
 
-        all_rows: list[dict[str, Any]] = []
+    def run_case(self, case: Case) -> dict[str, Any]:
+        for params in case.calls:                       # warm-up, ignored
+            self.api.goal(self.info.name, case.goal, params)
+        client_ms: list[float] = []
+        db_ms: list[float] = []
+        counts: list[int] = []
+        for _ in range(self.passes):
+            for params in case.calls:
+                ans, ms = self.api.goal(self.info.name, case.goal, params)
+                client_ms.append(ms)
+                db_ms.append(float(ans["db_ms"]))
+                counts.append(int(ans["n"]))
+        return self._row(case.goal, case.label, case.k, client_ms, db_ms, float(np.mean(counts)))
 
-        for k in k_values:
-            log(f"\n--- Benchmarking k = {k} ---")
-            gt_k = gt_map[k]
+    def run_goal1(self, data: goal1.Goal1Data, k: int, n: int, warmup: int,
+                  setting: tuple[str, str] | None = None) -> dict[str, Any]:
+        res = goal1.run(self.api, self.info, data, n, k, passes=self.passes, warmup=warmup)
+        return self._row(1, f"first {res.n} test queries, k={k}", k, res.client_ms, res.db_ms,
+                         res.returned / max(res.n, 1), recall=res.recall, setting=setting)
 
-            for val in sweep_values:
-                # Apply accuracy setting
-                apply_setting(coll, sweep_param, val, vector_name)
 
-                # Warm-up pass (200 queries, ignored)
-                for q in warmup_queries:
-                    coll.query.near_vector(near_vector=q, target_vector=vector_name, limit=k, return_properties=[])
+def run(dataset: str, goals: tuple[int, ...] = ALL_GOALS, ks: list[int] | None = None, n_queries: int = 1000,
+        warmup: int = 200, passes: int = 3, sweep: list[int] | None = None, full_check: bool = False,
+        log: Callable[..., None] = print) -> list[dict[str, Any]]:
+    info = ds.info(dataset)
+    ks = ks or k_values(info)
+    t_start = time.perf_counter()
+    with Api() as api:
+        api.wait_ready()
+        runner = Runner(api, info, passes=passes, log=log)
+        log(f"Benchmark {info.name}: {info.rows:,} x {info.dim}, index={runner.index['type']}, "
+            f"Weaviate {runner.version}, k={ks}, {passes} timed passes")
 
-                # Timed queries with 100 ms psutil RSS sampling
-                sampler = metrics.RssSampler(interval_s=0.1, enabled=True, container=container)
-                client_latencies_ms: list[float] = []
-                query_overlaps: list[float] = []
+        if 1 in goals:
+            n = min(n_queries, info.n_queries or n_queries)
+            data = goal1.load(info, n, max(ks))
+            log(f"goal 1: {warmup} warm-up queries, then {n} queries x {passes}")
+            for k in ks:
+                if runner.index["type"] == "hnsw" and sweep:
+                    for ef in sweep:
+                        api.set_ef(info.name, ef)
+                        runner.run_goal1(data, k, n, warmup, setting=("ef", str(ef)))
+                    api.set_ef(info.name, -1)
+                else:
+                    runner.run_goal1(data, k, n, warmup)
+            if full_check and info.n_queries and info.n_queries > n:
+                full = goal1.load(info, info.n_queries, max(ks))
+                for k in ks:
+                    res = goal1.run(api, info, full, info.n_queries, k, passes=1)
+                    log(f"goal 1 full test set: recall@{k} over {res.n} queries = {res.recall:.6f}")
 
-                with sampler:
-                    for pass_idx in range(n_passes):
-                        for i in range(actual_n):
-                            q_vec = all_queries[i]
-                            t0 = time.perf_counter()
-                            res = coll.query.near_vector(
-                                near_vector=q_vec,
-                                target_vector=vector_name,
-                                limit=k,
-                                return_properties=[],
-                            )
-                            dt_ms = (time.perf_counter() - t0) * 1000.0
-                            client_latencies_ms.append(dt_ms)
+        for case in cases(info, goals, ks):
+            runner.run_case(case)
 
-                            # Calculate recall overlap on the first pass
-                            if pass_idx == 0:
-                                ret_ids = set(ds.uuid_row(o.uuid) for o in res.objects)
-                                true_ids = set(gt_k[i, :k])
-                                true_ids.discard(-1)
-                                denom = min(k, len(true_ids)) if true_ids else k
-                                overlap = len(ret_ids & true_ids) / denom if denom > 0 else 0.0
-                                query_overlaps.append(overlap)
-
-                # Calculate metrics
-                p50 = round(float(np.percentile(client_latencies_ms, 50)), 3)
-                p95 = round(float(np.percentile(client_latencies_ms, 95)), 3)
-                p99 = round(float(np.percentile(client_latencies_ms, 99)), 3)
-                mean_lat = float(np.mean(client_latencies_ms))
-                qps = round(1000.0 / mean_lat, 1) if mean_lat > 0 else 0.0
-                recall = round(float(np.mean(query_overlaps)), 4)
-                peak_mem = round(sampler.peak / metrics.MB, 1) if sampler.peak else None
-
-                row = {
-                    "group": group,
-                    "system": system,
-                    "version": server_ver,
-                    "dataset": info.name,
-                    "k": k,
-                    "setting_name": sweep_param,
-                    "setting_value": str(val),
-                    "recall": recall,
-                    "p50_ms": p50,
-                    "p95_ms": p95,
-                    "p99_ms": p99,
-                    "db_p50_ms": None,
-                    "db_p95_ms": None,
-                    "db_p99_ms": None,
-                    "qps": qps,
-                    "peak_mem_mb": peak_mem,
-                }
-                all_rows.append(row)
-                results.append_csv("search.csv", results.SEARCH_COLUMNS, row)
-
-                log(f"  {sweep_param}={val:<4} | Recall@{k}={recall:.4f} | p50={p50:.2f}ms p95={p95:.2f}ms p99={p99:.2f}ms | QPS={qps:,.0f} | peak RAM={peak_mem}MB")
-
-        # Restore default dynamic ef setting
-        restore_default_setting(coll, sweep_param, vector_name)
-
-        # Write full run log
-        run_log = results.write_run_log(
-            info.name,
-            "search",
-            {
-                "dataset": info.name,
-                "config": r.as_dict(),
-                "system": sys_info,
-                "rows": all_rows,
-            },
-        )
-        log(f"\nSaved results to results/search.csv and {run_log}")
-
-        # Compute Headline Number for k=10: lowest setting reaching Recall@10 >= 0.95
-        k10_rows = [r for r in all_rows if r["k"] == 10]
-        qualifying = [r for r in k10_rows if r["recall"] >= 0.95]
-        log(f"\n========================================================")
-        log(f"HEADLINE NUMBER (Section 3)")
-        if qualifying:
-            best = min(qualifying, key=lambda x: int(x["setting_value"]) if str(x["setting_value"]).isdigit() else x["p50_ms"])
-            log(f"  Lowest setting reaching Recall@10 >= 0.95: {sweep_param}={best['setting_value']}")
-            log(f"  Headline Latency: p50={best['p50_ms']}ms | p95={best['p95_ms']}ms | p99={best['p99_ms']}ms (Recall@10={best['recall']})")
-        else:
-            log(f"  No setting reached Recall@10 >= 0.95 (highest recall was {max(r['recall'] for r in k10_rows) if k10_rows else 'N/A'})")
-        log(f"========================================================\n")
-
-        return all_rows
-
-    finally:
-        client.close()
+        payload = {
+            "dataset": info.as_dict(),
+            "protocol": {"goals": list(goals), "k": ks, "n_queries": n_queries, "warmup": warmup,
+                         "passes": passes, "sweep": sweep},
+            "server": runner.stats,
+            "client": metrics.container_info(),
+            "host": metrics.host_info(),
+            "date": results.now().isoformat(),
+            "elapsed_s": round(time.perf_counter() - t_start, 1),
+            "rows": runner.rows,
+        }
+        path = results.write_run_log(info.name, "search", payload)
+        log(f"\nappended {len(runner.rows)} rows to {settings.RESULTS_DIR / 'search.csv'}; run log {path}")
+        return runner.rows

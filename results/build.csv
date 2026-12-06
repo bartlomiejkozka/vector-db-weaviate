@@ -1,5 +1,9 @@
-group,system,version,dataset,ingest_s,build_s,index_mb,db_mb,peak_mem_mb,cpu,cores,ram_gb,date,kmeans_s
-weaviate,weaviate,1.40.1,glove-200-cosine,68.817,858.565,259.1,2171.3,6796.5,aarch64,4,8.0,2026-11-08,
-weaviate,weaviate,1.40.1,glove-200-cosine,64.823,854.963,265.1,1707.8,8309.9,aarch64,4,8.0,2026-11-08,
-weaviate,weaviate,1.40.1,cohere-small-100k,98.653,44.123,39.0,387.3,1307.8,12th Gen Intel(R) Core(TM) i5-12500H,4,8.0,2026-11-22,90.128
-weaviate,weaviate,1.40.1,cohere-small-100k,87.168,40.105,39.0,386.6,1331.8,12th Gen Intel(R) Core(TM) i5-12500H,4,8.0,2026-11-22,90.128
+group,system,version,dataset,ingest_s,index_s,index_type,db_mb,index_mb,peak_mem_mb,cpu,cores,ram_gb,date,ingest_mode,rows
+weaviate,weaviate,1.40.1,cohere-small-100k,9.684,,"none (flat, exact)",653.6,,1593.7,aarch64,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,11.845,,"none (flat, exact)",652.6,,1573.9,aarch64,4,12.0,2026-12-06,server_side,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,9.698,,"none (flat, exact)",652.6,,1676.7,aarch64,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,18.088,,"none (flat, exact)",647.9,,1433.7,Apple M5 Pro,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,17.713,,"none (flat, exact)",647.9,,1333.3,aarch64,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,17.719,,"none (flat, exact)",647.9,,1339.7,Apple M5 Pro,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,17.682,,"none (flat, exact)",647.9,,1330.6,Apple M5 Pro,4,12.0,2026-12-06,client_fixed,100000
+weaviate,weaviate,1.40.1,cohere-small-100k,17.722,,"none (flat, exact)",647.9,,1316.9,Apple M5 Pro,4,12.0,2026-12-06,client_fixed,100000

@@ -1,0 +1,164 @@
+{
+  "dataset": {
+    "name": "cohere-small-100k",
+    "path": "/data/cohere-small-100k",
+    "source": "file",
+    "rows": 100000,
+    "dim": 768,
+    "distance": "cosine",
+    "metric": "cosine",
+    "point_type": "float32",
+    "n_queries": 1000,
+    "gt_k": 1000,
+    "median_radius": 0.142,
+    "table": "cohere_small_100k",
+    "collection": "Cohere_small_100k"
+  },
+  "protocol": {
+    "goals": [
+      6,
+      10,
+      11
+    ],
+    "k": [
+      10,
+      100
+    ],
+    "n_queries": 1000,
+    "warmup": 200,
+    "passes": 3,
+    "sweep": null
+  },
+  "server": {
+    "version": "1.40.1",
+    "container": {
+      "cpu": "aarch64",
+      "cpuset": "0-3",
+      "cores": 4,
+      "ram_gb": 12.0,
+      "python": "3.12.12",
+      "platform": "Linux-7.0.14-linuxkit-aarch64-with-glibc2.36",
+      "libraries": {
+        "weaviate-client": "4.23.1",
+        "numpy": "2.5.4",
+        "requests": "2.34.2"
+      }
+    },
+    "memory": {
+      "current_mb": 140.4,
+      "cgroup_peak_mb": 141.6,
+      "sampled_peak_mb": null,
+      "sampler_running": false,
+      "samples": 0
+    },
+    "env": {
+      "ASYNC_INDEXING": "false",
+      "GOMAXPROCS": "4",
+      "GOMEMLIMIT": "10GiB",
+      "QUERY_MAXIMUM_RESULTS": "2000000",
+      "PERSISTENCE_DATA_PATH": "/db"
+    },
+    "dataset": "cohere-small-100k",
+    "rows": 100000,
+    "index": {
+      "type": "flat",
+      "ef": null,
+      "quantizer": null,
+      "distance": "VectorDistances.COSINE"
+    },
+    "disk": {
+      "db_mb": 660.7,
+      "collection_mb": 660.5,
+      "index_mb": null
+    }
+  },
+  "client": {
+    "cpu": "aarch64",
+    "cpuset": "4",
+    "cores": 1,
+    "ram_gb": 2.0,
+    "python": "3.12.12",
+    "platform": "Linux-7.0.14-linuxkit-aarch64-with-glibc2.36",
+    "libraries": {
+      "weaviate-client": "4.23.1",
+      "numpy": "2.5.4",
+      "requests": "2.34.2"
+    }
+  },
+  "host": {
+    "host_cpu": "",
+    "host_os": "",
+    "host_ram_gb": "",
+    "host_disk": ""
+  },
+  "date": "2026-12-06T12:41:30.017086+00:00",
+  "elapsed_s": 10.6,
+  "rows": [
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": null,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 210.692,
+      "p95_ms": 211.732,
+      "p99_ms": 211.824,
+      "db_p50_ms": 209.591,
+      "db_p95_ms": 210.608,
+      "db_p99_ms": 210.698,
+      "goal": 6,
+      "params": "ids=0,10000,20000,30000,40000,50000,60000,70000,80000,90000, radius=0.142",
+      "calls": 3,
+      "mean_ms": 210.857,
+      "db_mean_ms": 209.754,
+      "n_results": 534.0
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": null,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 21.911,
+      "p95_ms": 23.663,
+      "p99_ms": 24.626,
+      "db_p50_ms": 21.172,
+      "db_p95_ms": 22.96,
+      "db_p99_ms": 23.915,
+      "goal": 10,
+      "params": "100 test ids, r_min=0.071, r_max=0.142",
+      "calls": 300,
+      "mean_ms": 22.137,
+      "db_mean_ms": 21.422,
+      "n_results": 29.84
+    },
+    {
+      "group": "weaviate",
+      "system": "weaviate",
+      "version": "1.40.1",
+      "dataset": "cohere-small-100k",
+      "k": null,
+      "setting_name": "index",
+      "setting_value": "flat",
+      "recall": null,
+      "p50_ms": 211.384,
+      "p95_ms": 213.053,
+      "p99_ms": 213.202,
+      "db_p50_ms": 210.358,
+      "db_p95_ms": 212.098,
+      "db_p99_ms": 212.253,
+      "goal": 11,
+      "params": "ids=0,10000,20000,30000,40000,50000,60000,70000,80000,90000, radius=0.142",
+      "calls": 3,
+      "mean_ms": 211.083,
+      "db_mean_ms": 210.081,
+      "n_results": 537.0
+    }
+  ]
+}

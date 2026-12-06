@@ -74,6 +74,13 @@ class TestDatasetCsv(unittest.TestCase):
         self.assertEqual(gt[1, 0], 1)
         self.assertEqual(gt[1, 1], 2)
 
+    def test_ground_truth_with_distances(self):
+        ids, dists = ds.ground_truth_with_distances(self.path, n_queries=1, max_k=3)
+        self.assertEqual(ids.shape, (1, 3))
+        self.assertEqual(list(ids[0]), [0, 1, -1])               # only 2 neighbors in the file
+        self.assertAlmostEqual(dists[0, 1], 0.05)
+        self.assertTrue(np.isnan(dists[0, 2]))
+
 
 if __name__ == "__main__":
     unittest.main()

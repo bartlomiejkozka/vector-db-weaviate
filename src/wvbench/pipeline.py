@@ -1,8 +1,12 @@
-"""Baseline loading order: schema -> load -> index -> check, timed separately, then build.csv.
+"""Populate (Common Baseline §5): schema -> load -> (index) -> check, then build.csv.
 
-Each step can run alone (scripts/ddl.py, load.py, index.py, check.py) and keeps
-its measurements in results/runs/<dataset>.state.json; scripts/build.py runs all
-of them and writes the build.csv row.
+Runs in the populate container on the client side: train.csv is read from /data in
+chunks of ~50,000 rows and sent over the network to Weaviate in the database container
+(gRPC batches, `--ingest client|dynamic|server`). The database container measures
+itself (memory, size of /db) and reports it through the query server.
+
+Each step can run alone (scripts/ddl.py, load.py, index.py, check.py) and keeps its
+measurements in results/runs/<dataset>.state.json; scripts/populate.py runs all of them.
 """
 
 from __future__ import annotations
@@ -10,7 +14,9 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from wvbench import check, client as wclient, indexing, ingest, metrics, results, schema
+from wvbench import check, indexing, ingest, metrics, results, schema
+from wvbench import wvconn as wclient
+from wvbench.client.api import Api
 from wvbench.resolve import Resolved
 
 
@@ -23,15 +29,12 @@ class Run:
     def __init__(self, r: Resolved):
         self.r = r
         self.state = results.RunState(r.info.name)
-        self.probe = metrics.MemoryProbe(r.section("metrics"))
+        self.api = Api()
         self.client = None
-
-    @property
-    def container(self) -> metrics.WeaviateContainer | None:
-        return self.probe.container
 
     def connect(self):
         if self.client is None:
+            self.api.wait_ready()
             self.client = wclient.connect()
         return self.client
 
@@ -39,11 +42,15 @@ class Run:
         if self.client is not None:
             self.client.close()
             self.client = None
+        self.api.close()
 
     def server_env(self) -> dict[str, str]:
-        return self.container.env() if self.container and self.container.available else {}
+        try:
+            return {k: v for k, v in self.api.stats()["env"].items() if v is not None}
+        except Exception:
+            return {}
 
-    def __enter__(self) -> "Run":
+    def __enter__(self) -> Run:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -53,23 +60,15 @@ class Run:
 def step_schema(run: Run) -> None:
     r = run.r
     client = run.connect()
-    # Drop first, then restart: a restart with the old collection would load it and inflate the peak.
-    if client.collections.exists(r.info.collection):
-        log(f"dropping existing collection {r.info.collection}")
-        client.collections.delete(r.info.collection)
-    if r.section("metrics").get("restart_before_load") and run.container and run.container.available:
-        log("restarting Weaviate so the container memory peak starts from zero")
-        run.close()
-        run.container.restart()
-        client = run.connect()
-    mode = indexing.timing_mode(r.section("timing"), run.server_env())
+    mode = indexing.timing_mode(r.section("timing"), run.server_env(), r.index["index"])
     schema.create_collection(client, r)
-    log(f"created collection {r.info.collection} ({r.index['index']}, profile {r.settings.profile})")
+    log(f"created collection {r.info.collection}: index {schema.index_type(r)}"
+        + (f" (profile {r.settings.profile})" if r.index["index"] == "hnsw" else ""))
     run.state.reset(
         config=r.as_dict(),
         schema={"definition": schema.schema_definition(r), "index": schema.index_definition(r),
-                "timing_mode": mode, "server_version": wclient.server_version(client),
-                "server_env": run.server_env()},
+                "index_type": schema.index_type(r), "timing_mode": mode,
+                "server_version": wclient.server_version(client), "server_env": run.server_env()},
     )
 
 
@@ -78,35 +77,41 @@ def step_load(run: Run) -> ingest.IngestResult:
     client = run.connect()
     if not client.collections.exists(r.info.collection):
         raise RuntimeError(f"collection {r.info.collection} does not exist; run the schema step first")
-    log(f"loading {r.info.rows:,} x {r.info.dim} from {r.info.path} (ingest.mode={r.section('ingest')['mode']})")
-    with run.probe.sampler() as sampler:
-        res = ingest.load(client, r, log=log)
-    peak = run.probe.peak_mb(sampler)
-    log(f"loaded {res.rows:,} rows in {res.seconds:.1f}s, peak memory {peak} MB")
-    run.state.update("load", load_s=round(res.seconds, 3), rows=res.rows, failed=res.failed, mode=res.mode,
-                     peak_mem_mb=peak, rss_peak_mb=_mb(sampler.peak))
+    log(f"loading {r.info.rows:,} x {r.info.dim} from {r.info.path} "
+        f"(ingest.mode={r.section('ingest')['mode']}, read_chunk={r.section('ingest')['read_chunk']})")
+    run.api.mem_start()            # the database container samples its memory while we load
+    res = ingest.load(client, r, log=log)
+    log(f"loaded {res.rows:,} rows in {res.seconds:.1f}s ({res.rows / max(res.seconds, 1e-9):,.0f} rows/s)")
+    run.state.update("load", load_s=round(res.seconds, 3), rows=res.rows, failed=res.failed, mode=res.mode)
     return res
 
 
 def step_index(run: Run) -> dict[str, Any]:
+    """Wait until every stored vector is searchable (and, for HNSW, the graph is built)."""
     r = run.r
     client = run.connect()
-    mode = indexing.timing_mode(r.section("timing"), run.server_env())
+    kind = r.index["index"]
+    mode = indexing.timing_mode(r.section("timing"), run.server_env(), kind)
     t = r.section("timing")
-    log(f"waiting for the vector index (timing.mode={mode})")
-    with run.probe.sampler() as sampler:
-        waited = indexing.wait_until_indexed(client, r.info.collection, float(t["poll_interval_s"]),
-                                             float(t["index_timeout_s"]), log=log)
-    peak = run.probe.peak_mb(sampler)
-    sizes = metrics.disk_sizes_mb(r.info.collection)
-    load_s = run.state.get("load", "load_s")
-    if mode == "async":
-        out = {"ingest_s": load_s, "build_s": round(waited, 3)}
-    else:  # DDL exception: one ingestion time, build_s empty
-        out = {"ingest_s": round((load_s or 0) + waited, 3), "build_s": None}
-    out.update(timing_mode=mode, wait_s=round(waited, 3), peak_mem_mb=peak, rss_peak_mb=_mb(sampler.peak), **sizes)
-    log(f"index ready: ingest_s={out['ingest_s']} build_s={out['build_s']} "
-        f"index_mb={sizes['index_mb']} db_mb={sizes['db_mb']} peak={peak} MB")
+    log(f"waiting until the data can be searched (index={kind}, timing={mode})")
+    waited = indexing.wait_until_indexed(client, r.info.collection, float(t["poll_interval_s"]),
+                                         float(t["index_timeout_s"]), log=log)
+    load_s = run.state.get("load", "load_s") or 0.0
+    if kind == "hnsw" and mode == "async":
+        out = {"ingest_s": round(load_s, 3), "index_s": round(waited, 3)}
+    else:  # flat: nothing to build; sync HNSW: the graph is built during the insert
+        out = {"ingest_s": round(load_s + waited, 3), "index_s": None}
+    mem = run.api.mem_stop()
+    stats = run.api.stats(r.info.name)
+    disk = stats["disk"]
+    # db_mb: this dataset's collection on disk (other datasets may share the volume);
+    # db_total_mb: the whole Weaviate data directory, kept in the run log.
+    out.update(timing_mode=mode, wait_s=round(waited, 3),
+               peak_mem_mb=mem.get("sampled_peak_mb") or stats["memory"].get("cgroup_peak_mb"),
+               db_mb=disk.get("collection_mb") if disk.get("collection_mb") is not None else disk.get("db_mb"),
+               db_total_mb=disk.get("db_mb"), index_mb=disk.get("index_mb"))
+    log(f"searchable: ingest_s={out['ingest_s']} index_s={out['index_s']} db_mb={out['db_mb']} "
+        f"index_mb={out['index_mb']} peak_mem_mb={out['peak_mem_mb']}")
     run.state.update("index", **out)
     return out
 
@@ -120,32 +125,31 @@ def step_check(run: Run) -> dict[str, Any]:
 def finalize(run: Run) -> dict[str, Any]:
     """Write the build.csv row and the full run log."""
     r, st = run.r, run.state
-    info = metrics.system_info(run.container)
-    peaks = [p for p in (st.get("load", "peak_mem_mb"), st.get("index", "peak_mem_mb")) if p is not None]
+    stats = run.api.stats(r.info.name)
+    cont = stats["container"]
     row = {
         "group": r.section("run")["group"],
         "system": r.section("run")["system"],
-        "version": st.get("schema", "server_version"),
+        "version": stats["version"],
         "dataset": r.info.name,
         "ingest_s": st.get("index", "ingest_s"),
-        "build_s": st.get("index", "build_s"),
-        "index_mb": st.get("index", "index_mb"),
+        "index_s": st.get("index", "index_s"),
+        "index_type": schema.index_type(r),
         "db_mb": st.get("index", "db_mb"),
-        "peak_mem_mb": max(peaks) if peaks else None,
-        "cpu": info["cpu"],
-        "cores": info["cores"],
-        "ram_gb": info["ram_gb"],
+        "index_mb": st.get("index", "index_mb"),
+        "peak_mem_mb": st.get("index", "peak_mem_mb"),
+        "cpu": cont["cpu"],
+        "cores": cont["cores"],
+        "ram_gb": cont["ram_gb"],
         "date": results.now().date().isoformat(),
-        "kmeans_s": None,
+        "ingest_mode": st.get("load", "mode"),
+        "rows": stats["rows"],
     }
     csv_path = results.append_csv("build.csv", results.BUILD_COLUMNS, row)
-    log_path = results.write_run_log(r.info.name, "build", {"row": row, "system": info, **st.data})
+    log_path = results.write_run_log(r.info.name, "build", {
+        "row": row, "server": stats, "client": metrics.container_info(), "host": metrics.host_info(), **st.data})
     log(f"appended {csv_path}\nrun log {log_path}")
     return row
-
-
-def _mb(v: int | None) -> float | None:
-    return round(v / metrics.MB, 1) if v is not None else None
 
 
 def fail(msg: str, code: int = 1) -> None:

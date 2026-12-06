@@ -1,4 +1,4 @@
-"""Weaviate connection helpers."""
+"""Weaviate connection helpers (gRPC + HTTP)."""
 
 from __future__ import annotations
 

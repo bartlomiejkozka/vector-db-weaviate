@@ -1,88 +1,116 @@
-# Weaviate under the Common Baseline limits + benchmark client.
+# Weaviate under the Common Baseline (§2): a database container and a client container.
+# Works with `docker compose` and `podman compose`.
 #
 #   docker compose build
-#   docker compose up -d weaviate
-#   docker compose run --rm download glove-200-cosine
-#   docker compose run --rm setup glove-200-cosine          # schema -> load -> index -> check -> build.csv
-#   docker compose run --rm benchmark db 1 443321 4
+#   docker compose up -d db                                   # Weaviate + query server
+#   docker compose run --rm download cohere-small-100k        # only locally; the server already has the files
+#   docker compose run --rm populate cohere-small-100k        # schema -> load -> check -> results/build.csv
+#   docker compose run --rm client db 2 0 10                  # one goal
+#   docker compose run --rm benchmark cohere-small-100k       # all goals -> results/search.csv
 #
-# Local settings (CPU pinning, memory, timing mode, dataset) go to .env, see .env.example.
+# Data flow: the dataset files are mounted read-only as /data on the client side; populate
+# reads train.csv and sends it to Weaviate; the benchmark reads test.csv / ground_truth.csv.
+# Settings (dataset directory, CPU pinning, memory, INDEX, INGEST_MODE) go to .env, see .env.example.
+# No port is published on the host and no container name is fixed, so several groups can run
+# on one machine (set COMPOSE_PROJECT_NAME in .env).
+#
+# CPU: this file only sets a CPU quota (cpus: 4 for the database, 1 for the client), which works
+# everywhere. Pinning to fixed cores (--cpuset-cpus, Common Baseline §2) is in
+# docker-compose.pin.yml, enabled by COMPOSE_FILE in .env. Rootless Podman can pin only if the
+# cgroup controller "cpuset" is delegated to the user (docs/running-server.md, step 2).
+
+x-client-env: &client-env
+  WVB_SERVER_URL: http://db:9000           # our query server in the database container
+  WEAVIATE_HOST: db                        # Weaviate itself (populate sends the batches here)
+  WEAVIATE_HTTP_PORT: "8080"
+  WEAVIATE_GRPC_PORT: "50051"
+  WVB_DATASET: "${WVB_DATASET:-}"
+  INDEX: "${INDEX:-flat}"
+  INGEST_MODE: "${INGEST_MODE:-client}"
+  ASYNC_INDEXING: "${ASYNC_INDEXING:-false}"
+  WVB_PROFILE: "${WVB_PROFILE:-}"
+  WVB_PARAMS: "${WVB_PARAMS:-}"
+  HOST_CPU_MODEL: "${HOST_CPU_MODEL:-}"
+  HOST_OS: "${HOST_OS:-}"
+  HOST_RAM_GB: "${HOST_RAM_GB:-}"
+  HOST_DISK_TYPE: "${HOST_DISK_TYPE:-}"
 
 x-client: &client
-  build: .
-  image: wvbench-client:latest
-  cpuset: "${CLIENT_CPUS:-4}"            # the client gets its own core
+  build:
+    context: .
+    target: client
+  image: localhost/wvbench-client:latest
+  cpus: "${CLIENT_NCPUS:-1}"                # CPU quota: 1 core (pinning: docker-compose.pin.yml)
+  mem_limit: "${CLIENT_MEM_LIMIT:-2g}"
+  memswap_limit: "${CLIENT_MEM_LIMIT:-2g}" # = mem_limit -> swap off
   depends_on:
-    weaviate:
-      condition: service_healthy
-  environment:
-    WEAVIATE_HOST: weaviate
-    WEAVIATE_HTTP_PORT: "8080"
-    WEAVIATE_GRPC_PORT: "50051"
-    WEAVIATE_METRICS_PORT: "2112"
-    WEAVIATE_CONTAINER: "${WEAVIATE_CONTAINER:-wvbench-weaviate}"
-    WEAVIATE_CPUS: "${WEAVIATE_CPUS:-0-3}"
-    WEAVIATE_MEM_LIMIT: "${WEAVIATE_MEM_LIMIT:-8g}"
-    ASYNC_INDEXING: "${ASYNC_INDEXING:-true}"
-    WVB_DATASET: "${WVB_DATASET:-}"
-    WVB_PROFILE: "${WVB_PROFILE:-}"
-    WVB_PARAMS: "${WVB_PARAMS:-}"
-    HOST_CPU_MODEL: "${HOST_CPU_MODEL:-}"
-    HOST_OS: "${HOST_OS:-}"
-    HOST_RAM_GB: "${HOST_RAM_GB:-}"
-    HOST_DISK_TYPE: "${HOST_DISK_TYPE:-SSD}"
+    db:
+      # service_started, not service_healthy: rootless Podman runs health checks through
+      # systemd timers, which may be missing over SSH. The client waits for the query
+      # server's /health itself (wvbench.client.api.Api.wait_ready, up to 10 minutes).
+      condition: service_started
+  environment: *client-env
   volumes:
-    - ./data:/data:ro                     # read-only except in the download step
-    - weaviate_db:/db:ro                  # to measure index / database size on disk
+    - ${DATA_DIR:-./data}:/data:ro         # dataset files, read-only (server: /home/ads/ADS)
     - ./results:/results
-    - ./config:/app/config:ro             # config changes apply without a rebuild
+    - ./config:/app/config:ro              # code and config from the repo: changes apply without a rebuild
     - ./src:/app/src:ro
     - ./scripts:/app/scripts:ro
-    - /var/run/docker.sock:/var/run/docker.sock   # container memory.peak + restart before load
 
 services:
-  weaviate:
-    image: cr.weaviate.io/semitechnologies/weaviate:1.40.1
-    container_name: "${WEAVIATE_CONTAINER:-wvbench-weaviate}"
-    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
-    cpuset: "${WEAVIATE_CPUS:-0-3}"       # 4 pinned cores
-    mem_limit: "${WEAVIATE_MEM_LIMIT:-8g}"
-    memswap_limit: "${WEAVIATE_MEM_LIMIT:-8g}"   # = mem_limit -> swap off
+  db:
+    build:
+      context: .
+      target: db
+    image: localhost/wvbench-db:latest
+    cpus: "${DB_NCPUS:-4}"                 # CPU quota: 4 cores (pinning: docker-compose.pin.yml)
+    mem_limit: "${DB_MEM_LIMIT:-12g}"
+    memswap_limit: "${DB_MEM_LIMIT:-12g}"  # = mem_limit -> swap off
     env_file: config/weaviate.env
     environment:
-      GOMAXPROCS: "${WEAVIATE_GOMAXPROCS:-4}"
-      GOMEMLIMIT: "${WEAVIATE_GOMEMLIMIT:-6800MiB}"
-      ASYNC_INDEXING: "${ASYNC_INDEXING:-true}"
+      GOMAXPROCS: "${DB_GOMAXPROCS:-4}"
+      GOMEMLIMIT: "${DB_GOMEMLIMIT:-10GiB}"
+      ASYNC_INDEXING: "${ASYNC_INDEXING:-false}"
+      WEAVIATE_HOST: localhost
+      HOST_CPU_MODEL: "${HOST_CPU_MODEL:-}"  # the cpu column of build.csv is read in this container
     volumes:
       - weaviate_db:/db
-    ports:
-      - "127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}:8080"
-      - "127.0.0.1:${WEAVIATE_GRPC_PORT:-50051}:50051"
-      - "127.0.0.1:${WEAVIATE_METRICS_PORT:-2112}:2112"
+      - ${DATA_DIR:-./data}:/data:ro       # mounted as in the Common Baseline text; not read by the database
+      - ./config:/app/config:ro
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
     restart: "no"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/v1/.well-known/ready"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=3)"]
       interval: 5s
-      timeout: 3s
-      retries: 30
+      timeout: 5s
+      retries: 120
+      start_period: 10s
 
-  download:
+  populate:
     <<: *client
-    depends_on: []
+    entrypoint: ["python", "scripts/populate.py"]
+
+  benchmark:
+    <<: *client
+    entrypoint: ["python", "scripts/benchmark.py"]
+
+  client:
+    <<: *client
+    command: ["db", "--help"]
+
+  download:                                # no database needed, no CPU pinning
+    image: localhost/wvbench-client:latest
+    build:
+      context: .
+      target: client
+    environment: *client-env
     volumes:
-      - ./data:/data                      # the only step that writes to /data
+      - ${DATA_DIR:-./data}:/data          # the only step that writes to /data
       - ./config:/app/config:ro
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
     entrypoint: ["python", "scripts/download.py"]
-
-  setup:
-    <<: *client
-    entrypoint: ["python", "scripts/build.py"]
-
-  benchmark:
-    <<: *client
-    command: ["db", "--help"]
 
 volumes:
   weaviate_db:

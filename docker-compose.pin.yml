@@ -1,0 +1,14 @@
+# CPU pinning (Common Baseline §2: --cpuset-cpus, the database and the client on separate cores).
+# Enabled by COMPOSE_FILE=docker-compose.yml:docker-compose.pin.yml in .env.
+# Needs the cgroup controller "cpuset": always there with Docker / rootful Podman; rootless Podman
+# needs it delegated (docs/running-server.md, step 2). Without it, drop this file from COMPOSE_FILE:
+# the CPU quota of docker-compose.yml (cpus: 4 / 1) still limits the containers.
+services:
+  db:
+    cpuset: "${DB_CPUS:-0-3}"
+  populate:
+    cpuset: "${CLIENT_CPUS:-4}"
+  benchmark:
+    cpuset: "${CLIENT_CPUS:-4}"
+  client:
+    cpuset: "${CLIENT_CPUS:-4}"

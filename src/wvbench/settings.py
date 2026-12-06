@@ -34,11 +34,15 @@ DATA_DIR = _path_env("WVB_DATA_DIR", "/data", ROOT_DIR / "data")
 DB_DIR = _path_env("WVB_DB_DIR", "/db", ROOT_DIR / "db-data")
 RESULTS_DIR = _path_env("WVB_RESULTS_DIR", "/results", ROOT_DIR / "results")
 
+# Weaviate itself (gRPC + HTTP). In the database container it is localhost; the
+# populate step reaches it over the compose network as host "db".
 WEAVIATE_HOST = os.getenv("WEAVIATE_HOST", "localhost")
 WEAVIATE_HTTP_PORT = int(os.getenv("WEAVIATE_HTTP_PORT", "8080"))
 WEAVIATE_GRPC_PORT = int(os.getenv("WEAVIATE_GRPC_PORT", "50051"))
-WEAVIATE_METRICS_PORT = int(os.getenv("WEAVIATE_METRICS_PORT", "2112"))
-WEAVIATE_CONTAINER = os.getenv("WEAVIATE_CONTAINER", "wvbench-weaviate")
+
+# Our query server (wrapper) in the database container; the client sends the goals to it.
+SERVER_PORT = int(os.getenv("WVB_SERVER_PORT", "9000"))
+SERVER_URL = os.getenv("WVB_SERVER_URL", f"http://localhost:{SERVER_PORT}")
 
 # Sections of profiles.toml that dotted keys may address.
 SECTIONS = ("estimator", "oversize", "schema", "ingest", "timing", "metrics", "check", "run")
@@ -189,6 +193,8 @@ def merge(
 
 def manual_profile(pc: ProfileConfig, dataset: str, cli_profile: str | None) -> tuple[str, str] | None:
     """Manual profile choice, if any: CLI > WVB_PROFILE > overrides.<dataset>.profile."""
+    if cli_profile == "flat":
+        return "flat", "--index flat (no index, exact search)"
     if cli_profile:
         return cli_profile, "manual (--profile)"
     if os.getenv("WVB_PROFILE"):
@@ -201,3 +207,11 @@ def manual_profile(pc: ProfileConfig, dataset: str, cli_profile: str | None) -> 
 
 def default_dataset() -> str | None:
     return os.getenv("WVB_DATASET") or None
+
+
+def default_index() -> str:
+    return (os.getenv("INDEX") or "flat").strip().lower()
+
+
+def default_ingest() -> str:
+    return (os.getenv("INGEST_MODE") or "client").strip().lower()

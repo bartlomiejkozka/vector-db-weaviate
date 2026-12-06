@@ -1,9 +1,9 @@
-"""Print the resolved configuration of a dataset (profile, parameters, memory estimate).
+"""Print the resolved configuration of a dataset (index, parameters, memory estimate).
 
-Does not touch the database; works before the file is downloaded (uses config/datasets.toml).
+Does not touch the database; works before the files are downloaded (uses config/datasets.toml).
 
-    python scripts/show_config.py arxiv-nomic-768-normalized
-    python scripts/show_config.py hotpotqa-harrier-640-normalized --param oversize.policy=fallback
+    python scripts/show_config.py glove-200-angular
+    python scripts/show_config.py glove-200-angular --index hnsw
     python scripts/show_config.py --all
 """
 import sys
@@ -26,12 +26,14 @@ def show(args, name: str) -> bool:
         return False
     print(f"{name}  ({r.info.rows:,} x {r.info.dim}, {r.info.distance} -> {r.info.metric}, source: {r.info.source})")
     print(f"  collection: {r.info.collection}   (baseline table {r.info.table})")
-    print(f"  profile:    {r.settings.profile}  [{r.settings.profile_reason}]")
+    print(f"  index:      {schema.index_type(r)}  (profile {r.settings.profile} [{r.settings.profile_reason}])")
+    if r.info.median_radius is not None:
+        print(f"  radius:     {r.info.median_radius} (goals 5, 6, 10, 11)")
     print(f"  estimate:   {r.estimate.summary()}")
     for note in r.notes:
         print(f"  note:       {note}")
-    print(f"  index:      {json.dumps(schema.index_definition(r))}")
-    for sec in ("schema", "ingest", "timing", "metrics"):
+    print(f"  index def:  {json.dumps(schema.index_definition(r))}")
+    for sec in ("schema", "ingest", "timing"):
         print(f"  {sec + ':':<11} {json.dumps(r.section(sec))}")
     if args.json:
         print(json.dumps(r.as_dict(), indent=2, default=str))
